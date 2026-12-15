@@ -1,7 +1,7 @@
 // main.js — 介面與遊戲流程
 import { state, commit, onChange, replaceState, resetState, levelInfo, uid, todayKey } from './store.js';
 import { World, key, parseKey, frontier, isFrontier, hexDist, thumb } from './render.js';
-import { TERRAINS, OBJECTS, ANIMALS, CROPS, prosperity, unlocksAt } from './catalog.js';
+import { TERRAINS, TERRAIN_GROUPS, OBJECTS, ANIMALS, CROPS, prosperity, unlocksAt } from './catalog.js';
 import { newAnimal, animalView, feed, collect, isFavorite, bestFood, newCrop, cropStage, cropProgress, cropLeftMs, boostCrops, fmtDur, farmAlerts } from './farm.js';
 import { pick, check, record, poolFor, deckPool, isWrongBook, answerText, parseBlocks, toBlocks, TYPE_LABEL, FORMAT_EXAMPLE, AI_PROMPT } from './quiz.js';
 import { sfx, setSoundGate } from './sfx.js';
@@ -81,6 +81,7 @@ function renderDock() {
 
 // ================= 土地面板 =================
 let panelTab = 'terrain';
+let terrainGroup = 'all';
 let panelTimer = null;
 function closePanel() { clearInterval(panelTimer); const p = $('#tile-panel'); p.classList.add('hidden'); p.classList.remove('mini'); p.innerHTML = ''; }
 function panelHead(icon, title, sub) {
@@ -106,7 +107,7 @@ function openTilePanel(k) {
   if (tile.t === 'farm') tabs.push(['crop', 'wheat', '農作']);
   if (!tabs.some(t => t[0] === panelTab)) panelTab = 'terrain';
   let entries;
-  if (panelTab === 'terrain') entries = Object.entries(TERRAINS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.t === id, img: () => thumb(id, null, 68) }));
+  if (panelTab === 'terrain') entries = Object.entries(TERRAINS).filter(([, it]) => terrainGroup === 'all' || it.g === terrainGroup).map(([id, it]) => ({ id, it, price: it.price, cur: tile.t === id, img: () => thumb(id, null, 68) }));
   else if (panelTab === 'animal') entries = Object.entries(ANIMALS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.a?.id === id, img: () => thumb(tile.t, null, 68, { animal: id }), sub: '愛吃' + it.likes.map(foodName).join('、') }));
   else if (panelTab === 'crop') entries = Object.entries(CROPS).map(([id, it]) => ({ id, it, price: it.seed, cur: tile.c?.id === id, img: () => thumb('farm', null, 68, { crop: id, stage: 3 }), sub: `${fmtDur(it.min * 60e3)}・收 ${it.yield}` }));
   else entries = Object.entries(OBJECTS).filter(([, o]) => o.cat === panelTab).map(([id, it]) => ({ id, it, price: it.price, cur: tile.o === id, img: () => thumb(tile.t, id, 68) }));
@@ -127,11 +128,15 @@ function openTilePanel(k) {
   const hint = panelTab === 'animal' && tile.a ? '一塊地只能養一隻動物，要換的話先讓牠搬走。'
     : panelTab === 'crop' && tile.c ? '收成或鏟除現在的作物後才能種新的。'
     : panelTab === 'crop' ? '種下種子後會隨時間成長；答對題目還能讓作物長得更快！'
-    : tile.t !== 'farm' && panelTab === 'terrain' ? '提示：把地形換成「農田」就能種作物，收成的食物可以餵動物。' : null;
+    : panelTab === 'terrain' && terrainGroup === 'water' ? '河流、運河、木橋放在相鄰的格子會自動連起來，也會流進湖泊和池塘。'
+    : panelTab === 'terrain' && terrainGroup === 'road' ? '小徑、石板路、木棧道相鄰時會自動相連；木橋可以讓道路跨過河流。'
+    : tile.t !== 'farm' && panelTab === 'terrain' ? '提示：把地形換成「農田」就能種作物；河流和道路放在相鄰格子會自動連起來。' : null;
   p.append(...[
     panelHead(tileThumb(tile, 56), tileTitle(tile), '點選下方項目來建設這塊土地'),
     status,
     h('div', { class: 'tabs' }, tabs.map(([id, ic, label]) => h('button', { class: 'tab' + (panelTab === id ? ' on' : ''), onclick: () => { panelTab = id; openTilePanel(k); } }, I(ic), h('span', {}, label)))),
+    panelTab === 'terrain' ? h('div', { class: 'chips' }, [['all', `全部 ${Object.keys(TERRAINS).length}`], ...TERRAIN_GROUPS].map(([g, label]) =>
+      h('button', { class: 'chip-btn' + (terrainGroup === g ? ' on' : ''), onclick: () => { terrainGroup = g; openTilePanel(k); } }, label))) : null,
     hint ? h('div', { class: 'tab-hint' }, I('info'), ' ', hint) : null,
     grid,
     obj ? h('div', { class: 'tp-foot' }, h('button', { class: 'btn ghost', onclick: () => removeObj(k) }, I('trash-2'), ` 拆除${obj.name}（退還 `, coin(Math.floor(obj.price / 2)), '）')) : null,
@@ -548,7 +553,7 @@ function openBank() {
     side.innerHTML = '';
     side.append(
       h('button', { class: 'deck-item' + (cur === 'all' ? ' on' : ''), onclick: () => { cur = 'all'; render(); } }, h('span', {}, I('layers'), ' 全部題目'), h('small', {}, state.questions.length)),
-      state.decks.map(d => h('button', { class: 'deck-item' + (cur === d.id ? ' on' : ''), onclick: () => { cur = d.id; render(); } }, h('span', {}, I('book-open'), ' ' + d.name), h('small', {}, deckPool(state, d.id).length))),
+      ...state.decks.map(d => h('button', { class: 'deck-item' + (cur === d.id ? ' on' : ''), onclick: () => { cur = d.id; render(); } }, h('span', {}, I('book-open'), ' ' + d.name), h('small', {}, deckPool(state, d.id).length))),
       h('button', { class: 'btn small add-deck', onclick: addDeck }, '＋ 新增題庫'));
     main.innerHTML = '';
     const searchInp = h('input', { class: 'input', placeholder: '搜尋題目…', value: search, oninput: e => { search = e.target.value; renderList(); } });

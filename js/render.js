@@ -1,5 +1,6 @@
 // render.js — 六角格島嶼的 Canvas 繪製、拖曳、縮放、點選
-import { SY, HEX_R, SPRITE, drawTerrain, drawObject, drawAnimal, drawCrop, drawFood, drawPin, hexPath } from './sprites.js';
+import { SY, HEX_R, SPRITE, drawTerrain, drawObject, drawAnimal, drawCrop, drawFood, drawPin, hexPath, PREVIEW_VARIANT } from './sprites.js';
+import { TERRAINS, WATER_LINK, ROAD_LINK } from './catalog.js';
 import { animalView, cropStage } from './farm.js';
 
 const SQ3 = Math.sqrt(3);
@@ -31,6 +32,19 @@ export function isFrontier(tiles, k) {
   return DIRS.some(([dq, dr]) => tiles[key(q + dq, r + dr)]);
 }
 const variantOf = (q, r) => (((q * 73856093) ^ (r * 19349663)) >>> 0) % 3;
+function linkMask(tiles, q, r, set) {
+  let m = 0;
+  DIRS.forEach(([dq, dr], i) => { const t = tiles[key(q + dq, r + dr)]; if (t && set.has(t.t)) m |= 1 << i; });
+  return m;
+}
+// 會自動相連的地形：variant = 相鄰方向的位元遮罩
+export function terrainVariant(tiles, q, r, t) {
+  const link = TERRAINS[t]?.link;
+  if (link === 'water') return linkMask(tiles, q, r, WATER_LINK);
+  if (link === 'road') return linkMask(tiles, q, r, ROAD_LINK);
+  if (link === 'both') return linkMask(tiles, q, r, WATER_LINK) | (linkMask(tiles, q, r, ROAD_LINK) << 6);
+  return variantOf(q, r);
+}
 
 class SpriteCache {
   constructor() { this.map = new Map(); this.scale = 0; }
@@ -175,7 +189,7 @@ export class World {
     const { ctx, w, h, cam } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // 海洋
-    const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#72dbe6'); g.addColorStop(1, '#37bdd2');
+    const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#86d9e6'); g.addColorStop(1, '#4fb9d2');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     for (const [sp, a, sc] of [[.018, .55, 1], [-.011, .35, 1.7]]) {
       ctx.save(); ctx.globalAlpha = a; ctx.scale(sc, sc);
@@ -215,7 +229,7 @@ export class World {
       if (at) { const p = (now - at) / 500; if (p >= 1) this.anims.delete('t:' + it.k); else { s = Math.max(0.01, easeOutBack(p)); dy = (1 - p) * -40; } }
       if (ao) { const p = (now - ao) / 450; if (p >= 1) this.anims.delete('o:' + it.k); else so = Math.max(0.01, easeOutBack(p)); }
       ctx.save(); ctx.translate(it.x, it.y + dy); if (s !== 1) ctx.scale(s, s);
-      ctx.drawImage(this.cache.get('t', it.tile.t, variantOf(it.q, it.r), scale), -SPRITE.ox, -SPRITE.oy, SPRITE.w, SPRITE.h);
+      ctx.drawImage(this.cache.get('t', it.tile.t, terrainVariant(tiles, it.q, it.r, it.tile.t), scale), -SPRITE.ox, -SPRITE.oy, SPRITE.w, SPRITE.h);
       const wall = Date.now();
       let cst = -1;
       if (it.tile.c) { cst = cropStage(it.tile.c, wall); ctx.drawImage(this.cache.get('c', it.tile.c.id, cst, scale), -SPRITE.ox, -SPRITE.oy, SPRITE.w, SPRITE.h); }
@@ -310,7 +324,7 @@ export function thumb(terrain, obj, size = 64, extra = {}) {
     x.translate(size * d / 2, size * d * (extra.food ? .5 : solo ? .84 : tall ? .7 : .5)); x.scale(s, s);
     if (extra.food) { x.scale(3.2, 3.2); drawFood(x, extra.food); }
     else {
-      if (terrain) drawTerrain(x, terrain, 0);
+      if (terrain) drawTerrain(x, terrain, PREVIEW_VARIANT[terrain] || 0);
       if (extra.crop) drawCrop(x, extra.crop, extra.stage ?? 3);
       if (obj) drawObject(x, obj);
       if (extra.animal) { if (!terrain) x.scale(2, 2); drawAnimal(x, extra.animal); }
