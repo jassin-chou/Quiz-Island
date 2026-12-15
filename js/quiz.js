@@ -59,7 +59,7 @@ export function record(state, q, ok) {
 
 export function answerText(q) {
   if (q.type === 'fill') return q.ans.join(' / ');
-  if (q.type === 'tf') return q.ans[0] === 0 ? '⭕ 正確' : '❌ 錯誤';
+  if (q.type === 'tf') return q.ans[0] === 0 ? '正確（O）' : '錯誤（X）';
   return q.ans.map(i => q.opts[i]).join('、');
 }
 

@@ -1,0 +1,63 @@
+rules_version = '2';
+// 知識島 Quiz Island — Firestore 安全規則
+// 貼到 Firebase 主控台 → Firestore Database → 規則（Rules）→ 發布
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    function shortText(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
+
+    // 私人完整存檔（題庫、進度）：只有本人能讀寫
+    match /quizIsland/{uid}/{document=**} {
+      allow read, write: if isMe(uid);
+    }
+
+    // 公開島嶼：登入的人都能看，只有島主能改
+    match /islands/{uid} {
+      allow read: if signedIn();
+      allow create, update: if isMe(uid)
+        && request.resource.data.uid == uid
+        && shortText(request.resource.data.name, 40)
+        && request.resource.data.tiles is string
+        && request.resource.data.tiles.size() < 200000;
+      allow delete: if isMe(uid);
+
+      // 按讚：每人一筆，自己按、自己收回
+      match /likes/{fromUid} {
+        allow read: if signedIn();
+        allow create: if isMe(fromUid) && request.resource.data.from == fromUid;
+        allow delete: if isMe(fromUid);
+      }
+
+      // 拜訪紀錄：只有島主看得到，訪客只能寫自己那筆
+      match /visits/{fromUid} {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(fromUid) && fromUid != uid && request.resource.data.from == fromUid;
+        allow delete: if isMe(uid);
+      }
+
+      // 留言板：大家都能看，留言者 = 本人，最多 200 字；島主或留言者可刪除
+      match /messages/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.from == request.auth.uid
+          && shortText(request.resource.data.text, 200)
+          && shortText(request.resource.data.name, 40);
+        allow delete: if isMe(uid) || (signedIn() && resource.data.from == request.auth.uid);
+      }
+
+      // 禮物：文件 id = 送禮者uid_日期，每人每天一份、金額固定；島主只能把 claimed 改成 true
+      match /gifts/{giftId} {
+        allow read: if isMe(uid) || (signedIn() && giftId.matches(request.auth.uid + '_[0-9]{8}'));
+        allow create: if signedIn() && request.auth.uid != uid
+          && giftId.matches(request.auth.uid + '_[0-9]{8}')
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.amount == 20
+          && request.resource.data.claimed == false;
+        allow update: if isMe(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimed'])
+          && request.resource.data.claimed == true;
+      }
+    }
+  }
+}

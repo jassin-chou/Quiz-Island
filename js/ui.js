@@ -1,4 +1,5 @@
 // ui.js — 小型 DOM 工具：元素建立、對話框、提示
+import { I } from './icons.js';
 export const $ = (s, root = document) => root.querySelector(s);
 
 export function h(tag, props, ...kids) {
@@ -21,18 +22,19 @@ export function h(tag, props, ...kids) {
 }
 
 const stack = [];
-export function openModal({ title, body, wide = false, cls = '', dismissable = true, onClose } = {}) {
+export function openModal({ title, icon, body, wide = false, cls = '', dismissable = true, onClose } = {}) {
   const bodyEl = h('div', { class: 'modal-body' }, body);
-  const closeBtn = h('button', { class: 'x', 'aria-label': '關閉', onclick: () => close() }, '✕');
+  const closeBtn = h('button', { class: 'x', 'aria-label': '關閉', onclick: () => close() }, I('x'));
+  const titleEl = h('span', {}, title);
   const box = h('div', { class: `modal ${wide ? 'wide' : ''} ${cls}`, role: 'dialog' },
-    h('div', { class: 'modal-head' }, h('h2', {}, title), closeBtn), bodyEl);
+    h('div', { class: 'modal-head' }, h('h2', {}, icon ? I(icon) : null, titleEl), closeBtn), bodyEl);
   const back = h('div', { class: 'modal-back' }, box);
   if (dismissable) back.addEventListener('pointerdown', e => { if (e.target === back) close(); });
   $('#modals').append(back);
   let closed = false;
   const api = {
     box, body: bodyEl, dismissable,
-    setTitle: t => { box.querySelector('h2').textContent = t; },
+    setTitle: t => { titleEl.textContent = t; },
     close() {
       if (closed) return; closed = true;
       back.remove(); const i = stack.indexOf(api); if (i >= 0) stack.splice(i, 1);
@@ -60,7 +62,7 @@ export function confirmBox(msg, { ok = '確定', cancel = '取消', danger = fal
     let done = false;
     const finish = v => { if (done) return; done = true; m.close(); res(v); };
     const m = openModal({
-      title: '確認', cls: 'small',
+      icon: 'circle-help', title: '確認', cls: 'small',
       body: [h('p', { class: 'pre' }, msg),
         h('div', { class: 'row end' },
           h('button', { class: 'btn', onclick: () => finish(false) }, cancel),

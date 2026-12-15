@@ -7,7 +7,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 function defaults() {
   return {
     v: 1,
-    player: { name: '島主', island: '我的知識島', avatar: '🦊', coins: 120, exp: 0, streak: 0, best: 0, claimed: 0 },
+    player: { name: '島主', island: '我的知識島', avatar: 'cat', color: 0, coins: 120, exp: 0, streak: 0, best: 0, claimed: 0 },
     tiles: {
       '0,0': { t: 'grass', o: 'tent' },
       '1,0': { t: 'grass', o: 'tree' },
@@ -21,7 +21,7 @@ function defaults() {
     questions: SAMPLE_QUESTIONS.map(q => JSON.parse(JSON.stringify(q))),
     prog: {},      // 題目 id → { c: 答對次數, w: 答錯次數, box: 熟練度 0-5, due: 下次複習時間, last }
     daily: {},     // 'YYYY-MM-DD' → { c, w }
-    settings: { deck: 'all', shuffle: true, sound: true },
+    settings: { deck: 'all', shuffle: true, sound: true, public: true, lastMsgSeen: 0 },
     updatedAt: 0,
   };
 }
@@ -30,6 +30,7 @@ function migrate(s) {
   const d = defaults();
   const out = { ...d, ...s };
   out.player = { ...d.player, ...(s.player || {}) };
+  if (!/^[a-z0-9-]+$/.test(out.player.avatar)) out.player.avatar = 'cat'; // 舊版 emoji 頭像
   out.settings = { ...d.settings, ...(s.settings || {}) };
   out.tiles = s.tiles && Object.keys(s.tiles).length ? s.tiles : d.tiles;
   out.prog = s.prog || {};

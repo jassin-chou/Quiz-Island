@@ -107,7 +107,7 @@ export class World {
     if (animate) this.camTarget = t; else Object.assign(this.cam, t);
   }
   pop(k, kind = 't') { this.anims.set(kind + ':' + k, performance.now()); }
-  floatText(k, text, color = '#fff') { this.floats.push({ k, text, color, t0: performance.now() }); }
+  floatText(k, text, color = '#fff', coin = false) { this.floats.push({ k, text, color, coin, t0: performance.now() }); }
 
   bind() {
     const c = this.c; let drag = null, pinch = null;
@@ -230,8 +230,19 @@ export class World {
       const p = (now - f.t0) / 1400; const [q, r] = parseKey(f.k); const [x, y] = hexToWorld(q, r);
       const fsz = 20 / cam.z;
       ctx.save(); ctx.globalAlpha = 1 - p * p; ctx.font = `900 ${fsz}px system-ui, sans-serif`; ctx.textAlign = 'center';
-      ctx.lineWidth = fsz / 5; ctx.strokeStyle = 'rgba(60,30,0,.8)'; ctx.strokeText(f.text, x, y - 60 - p * 90);
-      ctx.fillStyle = f.color; ctx.fillText(f.text, x, y - 60 - p * 90); ctx.restore();
+      const ty = y - 60 - p * 90;
+      let tx = x;
+      if (f.coin) { // 金幣圖示
+        const w = ctx.measureText(f.text).width, r = fsz * .45; tx = x - r - fsz * .1;
+        const cx = tx + w / 2 + fsz * .25 + r, cy = ty - fsz * .35;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        const g = ctx.createRadialGradient(cx - r * .3, cy - r * .3, 1, cx, cy, r); g.addColorStop(0, '#fff3a0'); g.addColorStop(1, '#f0b400');
+        ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = fsz / 9; ctx.strokeStyle = '#a06c00'; ctx.stroke();
+        ctx.fillStyle = '#a06c00'; ctx.font = `900 ${fsz * .6}px system-ui, sans-serif`; ctx.textBaseline = 'middle'; ctx.fillText('$', cx, cy + fsz * .03);
+        ctx.font = `900 ${fsz}px system-ui, sans-serif`; ctx.textBaseline = 'alphabetic';
+      }
+      ctx.lineWidth = fsz / 5; ctx.strokeStyle = 'rgba(60,30,0,.8)'; ctx.strokeText(f.text, tx, ty);
+      ctx.fillStyle = f.color; ctx.fillText(f.text, tx, ty); ctx.restore();
     }
   }
   drawRing(ctx, t) {
