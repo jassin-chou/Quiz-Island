@@ -1,5 +1,6 @@
 // cloud.js — Firebase：登入（Google / Email）、私人存檔同步、公開島嶼與社交互動
 import { FIREBASE_CONFIG } from './firebase-config.js';
+import { animalView, cropStage } from './farm.js';
 
 const V = '10.12.2';
 const BASE = `https://www.gstatic.com/firebasejs/${V}`;
@@ -112,14 +113,23 @@ export async function pull(meta) {
 }
 
 // ---------- 公開島嶼：islands/{uid} ----------
-export function encodeTiles(tiles) {
-  return Object.entries(tiles).map(([k, t]) => `${k},${t.t},${t.o || ''}`).join(';');
+// 每塊地：q,r,地形,物件,動物,飽足度,作物,成長階段
+export function encodeTiles(tiles, now = Date.now()) {
+  return Object.entries(tiles).map(([k, t]) => {
+    const a = t.a ? [t.a.id, Math.round(animalView(t.a, now).full)] : ['', ''];
+    const c = t.c ? [t.c.id, cropStage(t.c, now)] : ['', ''];
+    return [k, t.t, t.o || '', ...a, ...c].join(',');
+  }).join(';');
 }
-export function decodeTiles(str) {
+export function decodeTiles(str, at = Date.now()) {
   const tiles = {};
   for (const part of String(str || '').split(';')) {
-    const [q, r, t, o] = part.split(',');
-    if (t) tiles[q + ',' + r] = { t, o: o || null };
+    const [q, r, t, o, a, full, c, stage] = part.split(',');
+    if (!t) continue;
+    const tile = { t, o: o || null };
+    if (a) tile.a = { id: a, full: +full || 0, t: at, love: 0, prod: 0 };
+    if (c) tile.c = { id: c, stage: +stage || 0 };
+    tiles[q + ',' + r] = tile;
   }
   return tiles;
 }
@@ -198,4 +208,27 @@ export async function listUnclaimedGifts() {
 }
 export async function claimGift(id) {
   await F.S.updateDoc(F.S.doc(F.db, 'islands', user.uid, 'gifts', id), { claimed: true });
+}
+
+// 餵別人的動物：islands/{owner}/feeds/{me}_{地塊}_{YYYYMMDD}，每隻動物每人每天一次，島主上線時套用
+const feedId = k => `${user.uid}_${k}_${ymd()}`;
+export async function fedToday(uid, k) {
+  return (await F.S.getDoc(F.S.doc(F.db, 'islands', uid, 'feeds', feedId(k)))).exists();
+}
+export async function feedAnimal(uid, k, animal, food, me) {
+  await F.S.setDoc(F.S.doc(F.db, 'islands', uid, 'feeds', feedId(k)),
+    { from: user.uid, name: me.name, avatar: me.avatar, color: me.color, tile: k, animal, food, claimed: false, at: Date.now() });
+}
+export async function listUnclaimedFeeds() {
+  const { S } = F;
+  const snap = await S.getDocs(S.query(sub(user.uid, 'feeds'), S.where('claimed', '==', false)));
+  return snap.docs.map(data);
+}
+export async function claimFeed(id) {
+  await F.S.updateDoc(F.S.doc(F.db, 'islands', user.uid, 'feeds', id), { claimed: true });
+}
+export async function listFeeds(n = 10) {
+  const { S } = F;
+  const snap = await S.getDocs(S.query(sub(user.uid, 'feeds'), S.orderBy('at', 'desc'), S.limit(n)));
+  return snap.docs.map(data);
 }

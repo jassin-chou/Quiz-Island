@@ -46,6 +46,21 @@ service cloud.firestore {
         allow delete: if isMe(uid) || (signedIn() && resource.data.from == request.auth.uid);
       }
 
+      // 餵動物：文件 id = 餵食者uid_地塊_日期，每隻動物每人每天一次；島主上線時套用並把 claimed 改成 true
+      match /feeds/{feedId} {
+        allow read: if isMe(uid) || (signedIn() && feedId.matches(request.auth.uid + '_.*'));
+        allow create: if signedIn() && request.auth.uid != uid
+          && feedId.matches(request.auth.uid + '_-?[0-9]+,-?[0-9]+_[0-9]{8}')
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.claimed == false
+          && shortText(request.resource.data.food, 20)
+          && shortText(request.resource.data.animal, 20)
+          && shortText(request.resource.data.name, 40);
+        allow update: if isMe(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimed'])
+          && request.resource.data.claimed == true;
+      }
+
       // 禮物：文件 id = 送禮者uid_日期，每人每天一份、金額固定；島主只能把 claimed 改成 true
       match /gifts/{giftId} {
         allow read: if isMe(uid) || (signedIn() && giftId.matches(request.auth.uid + '_[0-9]{8}'));

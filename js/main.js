@@ -1,7 +1,8 @@
 // main.js — 介面與遊戲流程
 import { state, commit, onChange, replaceState, resetState, levelInfo, uid, todayKey } from './store.js';
 import { World, key, parseKey, frontier, isFrontier, hexDist, thumb } from './render.js';
-import { TERRAINS, OBJECTS, prosperity, unlocksAt } from './catalog.js';
+import { TERRAINS, OBJECTS, ANIMALS, CROPS, prosperity, unlocksAt } from './catalog.js';
+import { newAnimal, animalView, feed, collect, isFavorite, bestFood, newCrop, cropStage, cropProgress, cropLeftMs, boostCrops, fmtDur, farmAlerts } from './farm.js';
 import { pick, check, record, poolFor, deckPool, isWrongBook, answerText, parseBlocks, toBlocks, TYPE_LABEL, FORMAT_EXAMPLE, AI_PROMPT } from './quiz.js';
 import { sfx, setSoundGate } from './sfx.js';
 import * as cloud from './cloud.js';
@@ -72,6 +73,7 @@ function renderDock() {
   );
   const s = (ic, title, fn, extra) => h('button', { class: 'side-btn', title, onclick: () => { sfx.click(); fn(); } }, I(ic), extra);
   $('#side-btns').append(
+    s('shopping-basket', '農場與倉庫', openFarm, h('span', { id: 'farm-badge', class: 'badge-dot green' })),
     s('bell', '島嶼動態（禮物、訪客、留言）', social.openInbox, h('span', { id: 'bell-badge', class: 'badge-dot' })),
     s('settings', '設定', openSettings),
     s('locate-fixed', '島嶼置中', () => world.fit()));
@@ -79,46 +81,115 @@ function renderDock() {
 
 // ================= 土地面板 =================
 let panelTab = 'terrain';
-function closePanel() { const p = $('#tile-panel'); p.classList.add('hidden'); p.classList.remove('mini'); p.innerHTML = ''; }
+let panelTimer = null;
+function closePanel() { clearInterval(panelTimer); const p = $('#tile-panel'); p.classList.add('hidden'); p.classList.remove('mini'); p.innerHTML = ''; }
 function panelHead(icon, title, sub) {
   return h('div', { class: 'tp-head' }, icon, h('div', { class: 'tp-title' }, h('b', {}, title), h('small', {}, sub)),
     h('button', { class: 'x', onclick: () => { closePanel(); select(null); } }, I('x')));
 }
+const foodName = id => CROPS[id]?.name || id;
+const hearts = n => h('span', { class: 'hearts', title: `好感度 ${n}/5` }, [...Array(5)].map((_, i) => I('heart', i < n ? 'on' : '', 13)));
+const meter = (label, pct, cls) => h('div', { class: 'meter ' + cls }, h('span', {}, label), h('div', { class: 'meter-bar' }, h('i', { style: { width: Math.round(pct) + '%' } })), h('b', {}, Math.round(pct) + '%'));
+function tileThumb(tile, size) {
+  return thumb(tile.t, tile.o, size, { animal: tile.a?.id, crop: tile.c?.id, stage: tile.c ? cropStage(tile.c) : undefined });
+}
+function tileTitle(tile) {
+  return [TERRAINS[tile.t]?.name, tile.c && CROPS[tile.c.id]?.name, tile.o && OBJECTS[tile.o]?.name, tile.a && ANIMALS[tile.a.id]?.name].filter(Boolean).join('・');
+}
+
 function openTilePanel(k) {
   const tile = state.tiles[k]; if (!tile) return closePanel();
+  clearInterval(panelTimer);
   const p = $('#tile-panel'); p.innerHTML = ''; p.classList.remove('hidden', 'mini');
   const lv = levelInfo(state.player.exp).lv;
-  const tabs = [['terrain', 'sprout', '地形'], ['scenery', 'trees', '景觀'], ['building', 'house', '建築']];
-  const items = panelTab === 'terrain' ? Object.entries(TERRAINS) : Object.entries(OBJECTS).filter(([, o]) => o.cat === panelTab);
-  const grid = h('div', { class: 'item-grid' }, items.map(([id, it]) => {
-    const locked = lv < it.lv, current = panelTab === 'terrain' ? tile.t === id : tile.o === id;
-    const afford = state.player.coins >= it.price;
+  const tabs = [['terrain', 'layers', '地形'], ['plant', 'flower', '植物'], ['decor', 'palette', '裝飾'], ['building', 'house', '建築'], ['animal', 'paw-print', '動物']];
+  if (tile.t === 'farm') tabs.push(['crop', 'wheat', '農作']);
+  if (!tabs.some(t => t[0] === panelTab)) panelTab = 'terrain';
+  let entries;
+  if (panelTab === 'terrain') entries = Object.entries(TERRAINS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.t === id, img: () => thumb(id, null, 68) }));
+  else if (panelTab === 'animal') entries = Object.entries(ANIMALS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.a?.id === id, img: () => thumb(tile.t, null, 68, { animal: id }), sub: '愛吃' + it.likes.map(foodName).join('、') }));
+  else if (panelTab === 'crop') entries = Object.entries(CROPS).map(([id, it]) => ({ id, it, price: it.seed, cur: tile.c?.id === id, img: () => thumb('farm', null, 68, { crop: id, stage: 3 }), sub: `${fmtDur(it.min * 60e3)}・收 ${it.yield}` }));
+  else entries = Object.entries(OBJECTS).filter(([, o]) => o.cat === panelTab).map(([id, it]) => ({ id, it, price: it.price, cur: tile.o === id, img: () => thumb(tile.t, id, 68) }));
+  const grid = h('div', { class: 'item-grid' }, entries.map(({ id, it, price, cur, img, sub }) => {
+    const locked = lv < it.lv, afford = state.player.coins >= price;
     return h('button', {
-      class: 'item' + (locked ? ' locked' : '') + (current ? ' current' : '') + (!afford && !locked && !current ? ' poor' : ''),
-      disabled: locked || current, title: it.name, onclick: () => buy(k, panelTab, id),
+      class: 'item' + (locked ? ' locked' : '') + (cur ? ' current' : '') + (!afford && !locked && !cur ? ' poor' : ''),
+      disabled: locked || cur, title: it.name, onclick: () => buy(k, panelTab, id),
     },
-    thumb(panelTab === 'terrain' ? id : tile.t, panelTab === 'terrain' ? null : id, 68),
-    h('div', { class: 'iname' }, it.name),
-    h('div', { class: 'iprice' }, locked ? [I('lock'), ` Lv.${it.lv}`] : current ? [I('check'), ' 使用中'] : it.price ? coin(it.price) : '免費'));
+    img(), h('div', { class: 'iname' }, it.name),
+    sub && !locked ? h('div', { class: 'isub' }, sub) : null,
+    h('div', { class: 'iprice' }, locked ? [I('lock'), ` Lv.${it.lv}`] : cur ? [I('check'), ' 使用中'] : price ? coin(price) : '免費'));
   }));
+  const status = h('div', { class: 'status-area' });
+  renderStatus(k, status);
+  panelTimer = setInterval(() => { if (!state.tiles[k] || p.classList.contains('hidden')) return clearInterval(panelTimer); renderStatus(k, status); }, 5000);
   const obj = tile.o && OBJECTS[tile.o];
-  p.append(
-    panelHead(thumb(tile.t, tile.o, 56), TERRAINS[tile.t]?.name + (obj ? '・' + obj.name : ''), '點選下方項目來建設這塊土地'),
-    h('div', { class: 'tabs' }, tabs.map(([id, ic, label]) => h('button', { class: 'tab' + (panelTab === id ? ' on' : ''), onclick: () => { panelTab = id; openTilePanel(k); } }, I(ic), ' ', label))),
+  const hint = panelTab === 'animal' && tile.a ? '一塊地只能養一隻動物，要換的話先讓牠搬走。'
+    : panelTab === 'crop' && tile.c ? '收成或鏟除現在的作物後才能種新的。'
+    : panelTab === 'crop' ? '種下種子後會隨時間成長；答對題目還能讓作物長得更快！'
+    : tile.t !== 'farm' && panelTab === 'terrain' ? '提示：把地形換成「農田」就能種作物，收成的食物可以餵動物。' : null;
+  p.append(...[
+    panelHead(tileThumb(tile, 56), tileTitle(tile), '點選下方項目來建設這塊土地'),
+    status,
+    h('div', { class: 'tabs' }, tabs.map(([id, ic, label]) => h('button', { class: 'tab' + (panelTab === id ? ' on' : ''), onclick: () => { panelTab = id; openTilePanel(k); } }, I(ic), h('span', {}, label)))),
+    hint ? h('div', { class: 'tab-hint' }, I('info'), ' ', hint) : null,
     grid,
     obj ? h('div', { class: 'tp-foot' }, h('button', { class: 'btn ghost', onclick: () => removeObj(k) }, I('trash-2'), ` 拆除${obj.name}（退還 `, coin(Math.floor(obj.price / 2)), '）')) : null,
-  );
+  ].filter(Boolean));
 }
+
+function renderStatus(k, el) {
+  const tile = state.tiles[k]; el.innerHTML = '';
+  if (tile?.a) el.append(animalCard(k, tile.a));
+  if (tile?.c) el.append(cropCard(k, tile.c));
+}
+function animalCard(k, a) {
+  const d = ANIMALS[a.id], v = animalView(a);
+  return h('div', { class: 'status-card' + (v.hungry ? ' warn' : '') },
+    thumb(null, null, 52, { animal: a.id }),
+    h('div', { class: 'sc-main' },
+      h('div', { class: 'sc-title' }, h('b', {}, d.name), hearts(v.loveLv)),
+      meter('飽足', v.full, v.hungry ? 'bad' : 'ok'),
+      h('div', { class: 'muted small' }, v.full <= 0 ? '餓扁了，沒有力氣產出金幣…' : v.hungry ? '肚子餓了！快餵牠吧' : `每小時產出 ${v.rate.toFixed(1)} 金幣`, '・最愛：', d.likes.map(foodName).join('、')),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn small primary', onclick: () => pickFood(a.id, food => feedOwn(k, food)) }, I('utensils'), ' 餵食'),
+        h('button', { class: 'btn small', disabled: v.prod < 1, onclick: () => collectAnimal(k) }, I('hand-coins'), ` 收集 ${Math.floor(v.prod)}`),
+        h('button', { class: 'btn small ghost', onclick: () => releaseAnimal(k) }, '搬走'))));
+}
+function cropCard(k, c) {
+  const d = CROPS[c.id], st = cropStage(c);
+  return h('div', { class: 'status-card' + (st === 3 ? ' good' : '') },
+    thumb('farm', null, 52, { crop: c.id, stage: st }),
+    h('div', { class: 'sc-main' },
+      h('div', { class: 'sc-title' }, h('b', {}, d.name), h('span', { class: 'muted small' }, st === 3 ? '可以收成了！' : `還要 ${fmtDur(cropLeftMs(c))}`)),
+      meter('成長', cropProgress(c) * 100, 'growth'),
+      h('div', { class: 'row wrap' },
+        st === 3 ? h('button', { class: 'btn small primary', onclick: () => harvest(k) }, I('wheat'), ` 收成 +${d.yield}`) : h('span', { class: 'muted small' }, I('sprout'), ' 答對一題就加速 5 分鐘'),
+        h('button', { class: 'btn small ghost', onclick: () => removeCrop(k) }, I('shovel'), ' 鏟除'))));
+}
+
 function buy(k, cat, id) {
-  const tile = state.tiles[k], it = cat === 'terrain' ? TERRAINS[id] : OBJECTS[id];
-  if (state.player.coins < it.price) { sfx.bad(); toast([I('coins'), ' 金幣不夠！去答題賺金幣吧']); return; }
+  const tile = state.tiles[k];
+  const it = cat === 'terrain' ? TERRAINS[id] : cat === 'animal' ? ANIMALS[id] : cat === 'crop' ? CROPS[id] : OBJECTS[id];
+  const price = cat === 'crop' ? it.seed : it.price;
+  if (cat === 'animal' && tile.a) { toast('這塊地已經有動物了，先讓牠搬走才能養新的'); return; }
+  if (cat === 'crop' && tile.c) { toast('先把現在的作物收成或鏟除'); return; }
+  if (state.player.coins < price) { sfx.bad(); toast([I('coins'), ' 金幣不夠！去答題賺金幣吧']); return; }
   let refund = 0;
-  if (cat !== 'terrain' && tile.o) refund = Math.floor((OBJECTS[tile.o]?.price || 0) / 2);
-  state.player.coins += refund - it.price;
-  if (cat === 'terrain') tile.t = id; else tile.o = id;
+  if ((cat === 'plant' || cat === 'decor' || cat === 'building') && tile.o) refund = Math.floor((OBJECTS[tile.o]?.price || 0) / 2);
+  state.player.coins += refund - price;
+  if (cat === 'terrain') {
+    if (id !== 'farm' && tile.c) { delete tile.c; toast('農田換掉了，上面的作物也一起移除'); }
+    tile.t = id; world.pop(k, 't');
+  } else if (cat === 'animal') {
+    tile.a = newAnimal(id); world.pop(k, 'a');
+    toast([I('paw-print'), ` ${it.name}搬來了！牠最愛吃${it.likes.map(foodName).join('、')}`], 3500);
+  } else if (cat === 'crop') {
+    tile.c = newCrop(id); world.pop(k, 't');
+  } else { tile.o = id; world.pop(k, 'o'); }
   commit(); sfx.build();
-  world.pop(k, cat === 'terrain' ? 't' : 'o');
-  if (it.price) world.floatText(k, `-${it.price - refund}`, '#ffe08a', true);
+  if (price) world.floatText(k, `-${price - refund}`, '#ffe08a', true);
+  if (cat === 'crop') panelTab = 'crop';
   openTilePanel(k);
 }
 function removeObj(k) {
@@ -128,6 +199,118 @@ function removeObj(k) {
   if (refund) world.floatText(k, `+${refund}`, '#ffe08a', true);
   openTilePanel(k);
 }
+
+// ---------- 農場動作 ----------
+function pickFood(animalId, onPick, title = '選擇食物') {
+  const foods = Object.keys(CROPS).filter(f => (state.inv[f] || 0) > 0);
+  const d = ANIMALS[animalId];
+  const m = openModal({
+    icon: 'utensils', title: `${title}：${d.name}`, cls: 'small',
+    body: foods.length ? [
+      h('p', { class: 'muted small' }, '最愛的食物會讓牠更飽、好感度也加得更多。'),
+      h('div', { class: 'food-grid' }, foods.sort((a, b) => isFavorite(animalId, b) - isFavorite(animalId, a)).map(f => h('button', {
+        class: 'food' + (isFavorite(animalId, f) ? ' fav' : ''), onclick: () => { m.close(); onPick(f); },
+      }, thumb(null, null, 48, { food: f }), h('b', {}, foodName(f)), h('small', {}, '× ' + state.inv[f]), isFavorite(animalId, f) ? h('span', { class: 'fav-tag' }, I('heart'), '最愛') : null)))]
+      : [h('div', { class: 'empty' }, h('div', { class: 'big-icon' }, I('shopping-basket', '', 48)),
+        h('p', {}, '倉庫裡沒有食物。'), h('p', { class: 'muted small' }, `把一塊地換成「農田」，在「農作」分頁種${d.likes.map(foodName).join('或')}，收成後就能餵牠了。`))],
+  });
+}
+function feedOwn(k, food) {
+  const a = state.tiles[k]?.a; if (!a || !(state.inv[food] > 0)) return;
+  state.inv[food]--;
+  const fav = feed(a, food);
+  commit(); sfx.ok();
+  world.floatText(k, fav ? '最愛！好感 +2' : '好吃！好感 +1', '#ffd0e0');
+  if (!$('#tile-panel').classList.contains('hidden')) openTilePanel(k);
+}
+function collectAnimal(k) {
+  const a = state.tiles[k]?.a; if (!a) return 0;
+  const n = collect(a);
+  if (n > 0) { state.player.coins += n; commit(); sfx.claim(); world.floatText(k, `+${n}`, '#ffe08a', true); }
+  return n;
+}
+async function releaseAnimal(k) {
+  const a = state.tiles[k]?.a; if (!a) return;
+  const d = ANIMALS[a.id], refund = Math.floor(d.price / 2);
+  if (!await confirmBox(`讓${d.name}搬離這座島？\n會退還 ${refund} 金幣，好感度也會歸零。`, { ok: '搬走', danger: true })) return;
+  collectAnimal(k);
+  delete state.tiles[k].a; state.player.coins += refund; commit();
+  openTilePanel(k);
+}
+function harvest(k) {
+  const c = state.tiles[k]?.c; if (!c || cropStage(c) < 3) return 0;
+  const d = CROPS[c.id];
+  state.inv[c.id] = (state.inv[c.id] || 0) + d.yield;
+  delete state.tiles[k].c;
+  state.player.exp += 2;
+  commit(); sfx.claim();
+  world.floatText(k, `+${d.yield} ${d.name}`, '#d9ffb0');
+  return d.yield;
+}
+async function removeCrop(k) {
+  const c = state.tiles[k]?.c; if (!c) return;
+  if (cropStage(c) < 3 && !await confirmBox(`鏟除還沒長好的${CROPS[c.id].name}？種子不會退還。`, { ok: '鏟除', danger: true })) return;
+  if (cropStage(c) === 3) return harvest(k), openTilePanel(k);
+  delete state.tiles[k].c; commit(); openTilePanel(k);
+}
+
+// ---------- 農場總覽 ----------
+function openFarm() {
+  const body = h('div', { class: 'farm' });
+  const m = openModal({ icon: 'shopping-basket', title: '農場與倉庫', body, wide: true });
+  render();
+  const timer = setInterval(() => { if (!body.isConnected) return clearInterval(timer); render(); }, 10000);
+  function goto(k) { m.close(); select(k); world.focus(k); openTilePanel(k); }
+  function render() {
+    body.innerHTML = '';
+    const entries = Object.entries(state.tiles);
+    const crops = entries.filter(([, t]) => t.c), animals = entries.filter(([, t]) => t.a);
+    const foods = Object.keys(CROPS).filter(f => state.inv[f] > 0);
+    const ripe = crops.filter(([, t]) => cropStage(t.c) === 3);
+    const hungry = animals.filter(([, t]) => animalView(t.a).hungry);
+    const ready = animals.filter(([, t]) => animalView(t.a).prod >= 1);
+    body.append(
+      h('h3', {}, I('shopping-basket'), ' 倉庫'),
+      foods.length ? h('div', { class: 'inv-row' }, foods.map(f => h('div', { class: 'inv-item' }, thumb(null, null, 40, { food: f }), h('b', {}, foodName(f)), h('span', {}, '× ' + state.inv[f]))))
+        : h('p', { class: 'muted' }, '倉庫是空的。把地形換成「農田」，在「農作」分頁種東西吧！'),
+      h('div', { class: 'row between wrap' }, h('h3', {}, I('paw-print'), ` 動物（${animals.length}）`),
+        h('div', { class: 'row wrap' },
+          hungry.length ? h('button', {
+            class: 'btn small primary', onclick: () => {
+              let n = 0, miss = 0;
+              for (const [k, t] of hungry) { const f = bestFood(t.a.id, state.inv); if (!f) { miss++; continue; } state.inv[f]--; feed(t.a, f); n++; world.floatText(k, '好吃！', '#ffd0e0'); }
+              commit(); if (n) sfx.ok();
+              toast(n ? `餵了 ${n} 隻動物` + (miss ? `，還有 ${miss} 隻因為沒有食物沒餵到` : '') : '倉庫沒有食物了'); render();
+            },
+          }, I('utensils'), ` 餵飽餓肚子的（${hungry.length}）`) : null,
+          ready.length ? h('button', { class: 'btn small', onclick: () => { let n = 0; for (const [k] of ready) n += collectAnimal(k); toast([I('coins'), ` 收集了 ${n} 金幣`]); render(); } }, I('hand-coins'), ' 全部收集') : null)),
+      animals.length ? h('div', { class: 'farm-list' }, animals.map(([k, t]) => {
+        const v = animalView(t.a), d = ANIMALS[t.a.id];
+        return h('div', { class: 'farm-row' + (v.hungry ? ' warn' : '') },
+          thumb(null, null, 44, { animal: t.a.id }),
+          h('div', { class: 'grow' }, h('button', { class: 'link-btn', onclick: () => goto(k) }, h('b', {}, d.name)), ' ', hearts(v.loveLv), meter('飽足', v.full, v.hungry ? 'bad' : 'ok')),
+          h('button', { class: 'btn small', onclick: () => pickFood(t.a.id, f => { feedOwn(k, f); render(); }) }, I('utensils'), ' 餵'),
+          h('button', { class: 'btn small', disabled: v.prod < 1, onclick: () => { collectAnimal(k); render(); } }, I('hand-coins'), ' ', Math.floor(v.prod)));
+      })) : h('p', { class: 'muted' }, '還沒有動物。點一塊土地，在「動物」分頁領養一隻吧！'),
+      h('div', { class: 'row between wrap' }, h('h3', {}, I('wheat'), ` 作物（${crops.length}）`),
+        ripe.length ? h('button', { class: 'btn small primary', onclick: () => { let n = 0; for (const [k] of ripe) n += harvest(k); toast(`收成了 ${n} 份食物`); render(); } }, I('wheat'), ` 全部收成（${ripe.length}）`) : null),
+      crops.length ? h('div', { class: 'farm-list' }, crops.map(([k, t]) => {
+        const st = cropStage(t.c), d = CROPS[t.c.id];
+        return h('div', { class: 'farm-row' + (st === 3 ? ' good' : '') },
+          thumb('farm', null, 44, { crop: t.c.id, stage: st }),
+          h('div', { class: 'grow' }, h('button', { class: 'link-btn', onclick: () => goto(k) }, h('b', {}, d.name)), ' ', h('span', { class: 'muted small' }, st === 3 ? '可以收成了！' : `還要 ${fmtDur(cropLeftMs(t.c))}`), meter('成長', cropProgress(t.c) * 100, 'growth')),
+          st === 3 ? h('button', { class: 'btn small primary', onclick: () => { harvest(k); render(); } }, ' 收成') : null);
+      })) : h('p', { class: 'muted' }, '還沒有種作物。'),
+    );
+  }
+}
+function updateFarmBadge() {
+  const b = $('#farm-badge'); if (!b) return;
+  const n = farmAlerts(state.tiles).total;
+  b.textContent = n ? (n > 9 ? '9+' : n) : '';
+}
+setInterval(updateFarmBadge, 20000);
+
 function openSeaPanel(k) {
   const p = $('#tile-panel'); p.innerHTML = ''; p.classList.remove('hidden', 'mini');
   const n = poolFor(state, state.settings.deck, 'smart').length;
@@ -275,6 +458,7 @@ function runQuiz(opts) {
       answered = true;
       const ok = check(q, resp);
       record(state, q, ok);
+      const boosted = ok ? boostCrops(state.tiles) : 0;
       const rw = reward(ok);
       idx++; if (ok) nOk++; else wrongs.push(q);
       coinsSum += rw.coins; expSum += rw.exp;
@@ -289,7 +473,7 @@ function runQuiz(opts) {
       feedback.append(h('div', { class: 'fb ' + (ok ? 'ok' : 'bad') },
         h('div', { class: 'fb-title' }, ok ? [I('circle-check'), ' ', praise[Math.floor(Math.random() * praise.length)]] : [I('circle-x'), ' 答錯了']),
         !ok ? h('div', { class: 'fb-ans' }, '正確答案：', h('b', {}, answerText(q))) : null,
-        h('div', { class: 'reward' }, ok ? [coin('+' + rw.coins), `　+${rw.exp} EXP`] : `+${rw.exp} EXP（努力獎）`, ok && purpose === 'expand' ? ['　', I('hexagon'), ' +1 新土地'] : ''),
+        h('div', { class: 'reward' }, ok ? [coin('+' + rw.coins), `　+${rw.exp} EXP`] : `+${rw.exp} EXP（努力獎）`, ok && purpose === 'expand' ? ['　', I('hexagon'), ' +1 新土地'] : '', boosted ? ['　', I('sprout'), ` ${boosted} 塊作物加速 5 分鐘`] : ''),
         q.exp ? h('div', { class: 'exp' }, I('lightbulb'), ' ', q.exp) : null));
       if (ok) { sfx.ok(); } else { sfx.bad(); body.classList.remove('shake'); void body.offsetWidth; body.classList.add('shake'); }
       if (purpose === 'expand' && ok) claim(tileKey);
@@ -792,9 +976,9 @@ function openSettings() {
 }
 
 // ================= 啟動 =================
-social.init({ world, renderHUD, closePanel, select });
-onChange((s, info) => { renderHUD(); if (info?.replaced) select(null); schedulePush(); });
-renderHUD(); renderDock(); initCloud();
+social.init({ world, renderHUD, closePanel, select, pickFood });
+onChange((s, info) => { renderHUD(); updateFarmBadge(); if (info?.replaced) select(null); schedulePush(); });
+renderHUD(); renderDock(); updateFarmBadge(); initCloud();
 document.addEventListener('keydown', e => {
   if (modalOpen() || e.target.matches('input,textarea,select') || !$('#login-screen').classList.contains('hidden')) return;
   if ((e.key === 'e' || e.key === 'E') && !social.visiting()) quickExpand();

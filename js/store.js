@@ -10,13 +10,14 @@ function defaults() {
     player: { name: '島主', island: '我的知識島', avatar: 'cat', color: 0, coins: 120, exp: 0, streak: 0, best: 0, claimed: 0 },
     tiles: {
       '0,0': { t: 'grass', o: 'tent' },
-      '1,0': { t: 'grass', o: 'tree' },
       '1,-1': { t: 'meadow', o: null },
       '0,-1': { t: 'grass', o: null },
       '-1,0': { t: 'sand', o: null },
       '-1,1': { t: 'grass', o: 'pine' },
-      '0,1': { t: 'grass', o: 'bush' },
+      '0,1': { t: 'farm', o: null, c: { id: 'wheat', t0: Date.now() - 25 * 60e3 } },
+      '1,0': { t: 'grass', o: 'tree', a: { id: 'chicken', full: 20, t: Date.now(), love: 0, prod: 0 } },
     },
+    inv: { wheat: 4, carrot: 2 },   // 倉庫：作物收成的食物
     decks: [{ ...SAMPLE_DECK }],
     questions: SAMPLE_QUESTIONS.map(q => JSON.parse(JSON.stringify(q))),
     prog: {},      // 題目 id → { c: 答對次數, w: 答錯次數, box: 熟練度 0-5, due: 下次複習時間, last }
@@ -34,6 +35,7 @@ function migrate(s) {
   out.settings = { ...d.settings, ...(s.settings || {}) };
   out.tiles = s.tiles && Object.keys(s.tiles).length ? s.tiles : d.tiles;
   out.prog = s.prog || {};
+  out.inv = s.inv || { wheat: 6, carrot: 4 }; // 舊存檔第一次有農場功能時送一點食物
   out.daily = s.daily || {};
   out.decks = Array.isArray(s.decks) ? s.decks : d.decks;
   out.questions = Array.isArray(s.questions) ? s.questions : [];

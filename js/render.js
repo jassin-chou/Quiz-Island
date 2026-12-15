@@ -1,5 +1,6 @@
 // render.js — 六角格島嶼的 Canvas 繪製、拖曳、縮放、點選
-import { SY, HEX_R, SPRITE, drawTerrain, drawObject, drawPin, hexPath } from './sprites.js';
+import { SY, HEX_R, SPRITE, drawTerrain, drawObject, drawAnimal, drawCrop, drawFood, drawPin, hexPath } from './sprites.js';
+import { animalView, cropStage } from './farm.js';
 
 const SQ3 = Math.sqrt(3);
 export const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -42,7 +43,10 @@ class SpriteCache {
       c.width = Math.ceil(SPRITE.w * scale); c.height = Math.ceil(SPRITE.h * scale);
       const x = c.getContext('2d');
       x.scale(scale, scale); x.translate(SPRITE.ox, SPRITE.oy);
-      if (kind === 't') drawTerrain(x, id, variant); else drawObject(x, id);
+      if (kind === 't') drawTerrain(x, id, variant);
+      else if (kind === 'a') drawAnimal(x, id);
+      else if (kind === 'c') drawCrop(x, id, variant);
+      else drawObject(x, id);
       this.map.set(k, c);
     }
     return c;
@@ -203,20 +207,38 @@ export class World {
     // 地塊
     const scale = Math.min(2.5, Math.pow(2, Math.ceil(Math.log2(cam.z * this.dpr) * 3) / 3));
     const now = performance.now();
+    const bubbles = [];
     for (const it of list) {
-      const at = this.anims.get('t:' + it.k), ao = this.anims.get('o:' + it.k);
-      let s = 1, dy = 0, so = 1;
+      const at = this.anims.get('t:' + it.k), ao = this.anims.get('o:' + it.k), aa = this.anims.get('a:' + it.k);
+      let s = 1, dy = 0, so = 1, sa = 1;
+      if (aa) { const p = (now - aa) / 450; if (p >= 1) this.anims.delete('a:' + it.k); else sa = Math.max(0.01, easeOutBack(p)); }
       if (at) { const p = (now - at) / 500; if (p >= 1) this.anims.delete('t:' + it.k); else { s = Math.max(0.01, easeOutBack(p)); dy = (1 - p) * -40; } }
       if (ao) { const p = (now - ao) / 450; if (p >= 1) this.anims.delete('o:' + it.k); else so = Math.max(0.01, easeOutBack(p)); }
       ctx.save(); ctx.translate(it.x, it.y + dy); if (s !== 1) ctx.scale(s, s);
       ctx.drawImage(this.cache.get('t', it.tile.t, variantOf(it.q, it.r), scale), -SPRITE.ox, -SPRITE.oy, SPRITE.w, SPRITE.h);
+      const wall = Date.now();
+      let cst = -1;
+      if (it.tile.c) { cst = cropStage(it.tile.c, wall); ctx.drawImage(this.cache.get('c', it.tile.c.id, cst, scale), -SPRITE.ox, -SPRITE.oy, SPRITE.w, SPRITE.h); }
       if (this.sel === it.k) this.drawRing(ctx, t);
       if (it.tile.o) {
-        if (so !== 1) ctx.scale(so, so);
+        ctx.save(); if (so !== 1) ctx.scale(so, so);
         ctx.drawImage(this.cache.get('o', it.tile.o, 0, scale), -SPRITE.ox, -SPRITE.oy, SPRITE.w, SPRITE.h);
+        ctx.restore();
+      }
+      let av = null;
+      if (it.tile.a) {
+        av = animalView(it.tile.a, wall);
+        const ox = it.tile.o ? 40 : 0, oy = it.tile.o ? 26 : 8, sc = it.tile.o ? .72 : 1;
+        const hop = av.hungry ? 0 : Math.abs(Math.sin(t / 260 + it.q * 1.7 + it.r)) * 5;
+        ctx.save(); ctx.translate(ox, oy - hop); ctx.scale(sc * sa, sc * sa);
+        ctx.drawImage(this.cache.get('a', it.tile.a.id, 0, scale), -SPRITE.ox, -SPRITE.oy, SPRITE.w, SPRITE.h);
+        ctx.restore();
       }
       ctx.restore();
+      if (cst === 3) bubbles.push([it.x - (it.tile.a ? 34 : 0), it.y - 58 + dy, 'ripe']);
+      if (av && (av.hungry || av.ready) && this.opts.showFrontier && (this.opts.showFrontier() || av.hungry)) bubbles.push([it.x + (it.tile.o ? 38 : 0), it.y - (it.tile.o ? 56 : 74) + dy, av.hungry ? 'hungry' : 'ready']);
     }
+    for (const [x, y, kind] of bubbles) this.drawBubble(ctx, x, y + Math.sin(t / 300 + x) * 3, kind);
     // 選取圖釘
     if (this.sel) {
       const [q, r] = parseKey(this.sel); const [x, y] = hexToWorld(q, r);
@@ -245,6 +267,25 @@ export class World {
       ctx.fillStyle = f.color; ctx.fillText(f.text, tx, ty); ctx.restore();
     }
   }
+  drawBubble(ctx, x, y, kind) {
+    const z = this.cam.z, s = Math.max(1, .5 / z);
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    ctx.beginPath(); ctx.moveTo(-5, 14); ctx.lineTo(0, 22); ctx.lineTo(5, 14); ctx.arc(0, 0, 17, Math.PI * .62, Math.PI * .38); ctx.closePath();
+    ctx.fillStyle = '#fffdf6'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = kind === 'hungry' ? '#e9473b' : kind === 'ready' ? '#d9a400' : '#3fae4f'; ctx.stroke();
+    if (kind === 'hungry') { // 空碗
+      ctx.beginPath(); ctx.arc(0, -2, 10, 0, Math.PI); ctx.closePath(); ctx.fillStyle = '#c9773d'; ctx.fill(); ctx.strokeStyle = '#7a4318'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0, -2, 10, 3, 0, 0, Math.PI * 2); ctx.fillStyle = '#7a4318'; ctx.fill();
+      ctx.fillStyle = '#e9473b'; ctx.font = '900 13px system-ui'; ctx.textAlign = 'center'; ctx.fillText('!', 11, -6);
+    } else if (kind === 'ready') { // 金幣
+      const g = ctx.createRadialGradient(-3, -4, 1, 0, 0, 10); g.addColorStop(0, '#fff3a0'); g.addColorStop(1, '#f0b400');
+      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = '#a06c00'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#a06c00'; ctx.font = '900 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('$', 0, 1);
+    } else { // 成熟：閃亮星星
+      ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 4.5 : 11, a = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      ctx.closePath(); ctx.fillStyle = '#ffd23f'; ctx.fill(); ctx.strokeStyle = '#c08a00'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.restore();
+  }
   drawRing(ctx, t) {
     const a = .7 + .3 * Math.sin(t / 200);
     ctx.save();
@@ -259,15 +300,21 @@ export class World {
 
 // 小縮圖（商店用）
 const thumbCache = new Map();
-export function thumb(terrain, obj, size = 64) {
-  const k = terrain + '|' + (obj || '') + '|' + size;
+export function thumb(terrain, obj, size = 64, extra = {}) {
+  const k = [terrain, obj, size, extra.animal, extra.crop, extra.stage, extra.food].join('|');
   let url = thumbCache.get(k);
   if (!url) {
     const d = 2, c = document.createElement('canvas'); c.width = c.height = size * d;
     const x = c.getContext('2d'); const s = size * d / 250;
-    x.translate(size * d / 2, size * d * (obj ? .7 : .5)); x.scale(s, s);
-    if (terrain) drawTerrain(x, terrain, 0);
-    if (obj) drawObject(x, obj);
+    const tall = obj || extra.animal, solo = extra.animal && !terrain;
+    x.translate(size * d / 2, size * d * (extra.food ? .5 : solo ? .84 : tall ? .7 : .5)); x.scale(s, s);
+    if (extra.food) { x.scale(3.2, 3.2); drawFood(x, extra.food); }
+    else {
+      if (terrain) drawTerrain(x, terrain, 0);
+      if (extra.crop) drawCrop(x, extra.crop, extra.stage ?? 3);
+      if (obj) drawObject(x, obj);
+      if (extra.animal) { if (!terrain) x.scale(2, 2); drawAnimal(x, extra.animal); }
+    }
     url = c.toDataURL(); thumbCache.set(k, url);
   }
   const img = new Image(); img.src = url; img.width = size; img.height = size; img.alt = ''; img.draggable = false;

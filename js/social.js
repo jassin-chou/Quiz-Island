@@ -3,7 +3,8 @@ import { state, commit, levelInfo } from './store.js';
 import * as cloud from './cloud.js';
 import { h, $, openModal, toast, confirmBox, copyText } from './ui.js';
 import { I, avatarEl, googleLogo } from './icons.js';
-import { TERRAINS, OBJECTS } from './catalog.js';
+import { TERRAINS, OBJECTS, ANIMALS, CROPS } from './catalog.js';
+import { animalView, cropStage, feed, isFavorite } from './farm.js';
 import { thumb } from './render.js';
 import { sfx } from './sfx.js';
 
@@ -109,6 +110,7 @@ export async function refreshBadge(announce = false) {
   const badge = $('#bell-badge');
   if (!cloud.user) { if (badge) badge.textContent = ''; return; }
   try {
+    await processFeeds();
     const [gifts, msgs] = await Promise.all([cloud.listUnclaimedGifts(), cloud.listMessages(cloud.user.uid, 20)]);
     const newMsgs = msgs.filter(m => m.at > (state.settings.lastMsgSeen || 0) && m.from !== cloud.user.uid).length;
     const n = gifts.length + newMsgs;
@@ -162,7 +164,7 @@ export async function enterVisit(uid, profile) {
   if (uid === cloud.user.uid) { toast('這是你自己的島'); return exitVisit(); }
   try { profile = profile || await cloud.getIsland(uid); } catch (e) { return toast('載入失敗：' + e.message); }
   if (!profile) return toast('找不到這座島（可能島主設為不公開）');
-  visit = { uid, p: profile, tiles: cloud.decodeTiles(profile.tiles), likes: 0, liked: false, gifted: false };
+  visit = { uid, p: profile, tiles: cloud.decodeTiles(profile.tiles, profile.updatedAt), likes: 0, liked: false, gifted: false, fed: {} };
   ctx.closePanel(); ctx.select(null);
   history.replaceState(null, '', '?island=' + uid);
   document.body.classList.add('visiting');
@@ -222,11 +224,65 @@ export function onVisitTap(k) {
   const tile = visit?.tiles[k];
   if (!tile) { ctx.select(null); ctx.closePanel(); return; }
   sfx.click(); ctx.select(k);
-  const panel = $('#tile-panel'); panel.innerHTML = ''; panel.classList.remove('hidden', 'wide-panel'); panel.classList.add('mini');
-  const obj = tile.o && OBJECTS[tile.o];
-  panel.append(h('div', { class: 'tp-head' }, thumb(tile.t, tile.o, 56),
-    h('div', { class: 'tp-title' }, h('b', {}, (TERRAINS[tile.t]?.name || '') + (obj ? '・' + obj.name : '')), h('small', {}, `${visit.p.name} 建造`)),
+  renderVisitPanel(k);
+  if (tile.a && visit.fed[k] == null) cloud.fedToday(visit.uid, k).then(v => { if (!visit) return; visit.fed[k] = v; if (ctx.world.sel === k) renderVisitPanel(k); }).catch(() => {});
+}
+function renderVisitPanel(k) {
+  const tile = visit?.tiles[k]; if (!tile) return;
+  const panel = $('#tile-panel'); panel.innerHTML = ''; panel.classList.remove('hidden'); panel.classList.add('mini');
+  const names = [TERRAINS[tile.t]?.name, tile.c && CROPS[tile.c.id]?.name, tile.o && OBJECTS[tile.o]?.name, tile.a && ANIMALS[tile.a.id]?.name].filter(Boolean).join('・');
+  panel.append(h('div', { class: 'tp-head' }, thumb(tile.t, tile.o, 56, { animal: tile.a?.id, crop: tile.c?.id, stage: tile.c ? cropStage(tile.c) : undefined }),
+    h('div', { class: 'tp-title' }, h('b', {}, names), h('small', {}, `${visit.p.name} 的島`)),
     h('button', { class: 'x', onclick: () => { ctx.closePanel(); ctx.select(null); } }, I('x'))));
+  if (tile.a) {
+    const d = ANIMALS[tile.a.id], v = animalView(tile.a), fed = visit.fed[k];
+    panel.append(h('div', { class: 'status-area' }, h('div', { class: 'status-card' + (v.hungry ? ' warn' : '') },
+      thumb(null, null, 52, { animal: tile.a.id }),
+      h('div', { class: 'sc-main' },
+        h('div', { class: 'sc-title' }, h('b', {}, d.name), h('span', { class: 'muted small' }, v.hungry ? '看起來肚子餓了' : '吃得飽飽的')),
+        h('div', { class: 'meter ' + (v.hungry ? 'bad' : 'ok') }, h('span', {}, '飽足'), h('div', { class: 'meter-bar' }, h('i', { style: { width: Math.round(v.full) + '%' } })), h('b', {}, Math.round(v.full) + '%')),
+        h('div', { class: 'muted small' }, '最愛：', d.likes.map(f => CROPS[f].name).join('、'), '・用你倉庫的食物餵牠，你會得到 3 金幣'),
+        h('div', { class: 'row' }, h('button', {
+          class: 'btn small primary', disabled: fed !== false,
+          onclick: () => ctx.pickFood(tile.a.id, f => feedVisit(k, f), '幫忙餵食'),
+        }, I('utensils'), fed === true ? ' 今天已經餵過了' : fed == null ? ' 確認中…' : ' 幫忙餵食'))))));
+  } else if (tile.c) {
+    const st = cropStage(tile.c);
+    panel.append(h('div', { class: 'status-area' }, h('div', { class: 'muted small' }, I('sprout'), st === 3 ? ' 作物已經成熟了' : ' 作物正在成長中')));
+  }
+}
+async function feedVisit(k, food) {
+  const tile = visit?.tiles[k]; if (!tile?.a || !(state.inv[food] > 0)) return;
+  try {
+    await cloud.feedAnimal(visit.uid, k, tile.a.id, food, me());
+    state.inv[food]--; state.player.coins += 3; commit();
+    feed(tile.a, food, .8); visit.fed[k] = true;
+    sfx.ok(); ctx.world.floatText(k, isFavorite(tile.a.id, food) ? '最愛！' : '好吃！', '#ffd0e0');
+    toast([I('heart'), ` 你餵了 ${visit.p.name} 的${ANIMALS[tile.a.id].name}，得到 3 金幣`]);
+  } catch (e) { visit.fed[k] = true; toast('今天已經餵過這隻了'); }
+  renderVisitPanel(k);
+}
+
+// 島主：套用別人來餵食的紀錄
+let processing = false;
+export async function processFeeds() {
+  if (!cloud.user || processing) return;
+  processing = true;
+  try {
+    const feeds = await cloud.listUnclaimedFeeds();
+    const done = [];
+    for (const f of feeds) {
+      const a = state.tiles[f.tile]?.a;
+      if (a && a.id === f.animal) { feed(a, f.food, .8); done.push(f); }
+      try { await cloud.claimFeed(f.id); } catch (e) { console.warn(e); }
+    }
+    if (done.length) {
+      commit();
+      const who = [...new Set(done.map(f => f.name))].join('、');
+      toast([I('heart-handshake'), ` ${who} 來餵過你的動物（${done.length} 次）`], 4500);
+    }
+  } catch (e) { console.warn('feeds', e); }
+  processing = false;
 }
 
 // ================= 留言板 =================
@@ -277,7 +333,8 @@ export function openInbox() {
   async function load() {
     body.innerHTML = ''; body.append(loading());
     try {
-      const [gifts, visits, likes, msgs] = await Promise.all([cloud.listUnclaimedGifts(), cloud.listVisits(15), cloud.likeCount(cloud.user.uid), cloud.listMessages(cloud.user.uid, 5)]);
+      await processFeeds();
+      const [gifts, visits, likes, msgs, feeds] = await Promise.all([cloud.listUnclaimedGifts(), cloud.listVisits(15), cloud.likeCount(cloud.user.uid), cloud.listMessages(cloud.user.uid, 5), cloud.listFeeds(10)]);
       body.innerHTML = '';
       const total = gifts.reduce((a, g) => a + (g.amount || 0), 0);
       body.append(
@@ -298,6 +355,9 @@ export function openInbox() {
             },
           }, I('hand-coins'), ` 全部領取（+${total}）`))
           : h('p', { class: 'muted' }, '目前沒有新禮物。朋友來參觀時，每天可以送你一份禮物。'),
+        h('h3', {}, I('heart-handshake'), ' 誰來餵過你的動物'),
+        feeds.length ? h('div', { class: 'gift-list' }, feeds.map(f => h('div', { class: 'chip' }, avatarEl(f.avatar, f.color, 14), f.name, h('small', { class: 'muted' }, `餵${ANIMALS[f.animal]?.name || ''}吃${CROPS[f.food]?.name || ''}・${timeAgo(f.at)}`))))
+          : h('p', { class: 'muted' }, '朋友來參觀時，可以用他們種的食物餵你的動物。'),
         h('h3', {}, I('footprints'), ' 最近訪客'),
         visits.length ? h('div', { class: 'gift-list' }, visits.map(v => h('button', { class: 'chip link', title: '回訪', onclick: () => { document.querySelectorAll('.modal-back').forEach(x => x.remove()); enterVisit(v.from); } },
           avatarEl(v.avatar, v.color, 14), v.name, h('small', { class: 'muted' }, timeAgo(v.at)))))
