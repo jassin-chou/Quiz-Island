@@ -1,0 +1,85 @@
+// store.js — 遊戲存檔（localStorage），可再同步到 Firebase
+import { SAMPLE_DECK, SAMPLE_QUESTIONS } from './sample.js';
+
+const KEY = 'quiz-island-save-v1';
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function defaults() {
+  return {
+    v: 1,
+    player: { name: '島主', island: '我的知識島', avatar: '🦊', coins: 120, exp: 0, streak: 0, best: 0, claimed: 0 },
+    tiles: {
+      '0,0': { t: 'grass', o: 'tent' },
+      '1,0': { t: 'grass', o: 'tree' },
+      '1,-1': { t: 'meadow', o: null },
+      '0,-1': { t: 'grass', o: null },
+      '-1,0': { t: 'sand', o: null },
+      '-1,1': { t: 'grass', o: 'pine' },
+      '0,1': { t: 'grass', o: 'bush' },
+    },
+    decks: [{ ...SAMPLE_DECK }],
+    questions: SAMPLE_QUESTIONS.map(q => JSON.parse(JSON.stringify(q))),
+    prog: {},      // 題目 id → { c: 答對次數, w: 答錯次數, box: 熟練度 0-5, due: 下次複習時間, last }
+    daily: {},     // 'YYYY-MM-DD' → { c, w }
+    settings: { deck: 'all', shuffle: true, sound: true },
+    updatedAt: 0,
+  };
+}
+
+function migrate(s) {
+  const d = defaults();
+  const out = { ...d, ...s };
+  out.player = { ...d.player, ...(s.player || {}) };
+  out.settings = { ...d.settings, ...(s.settings || {}) };
+  out.tiles = s.tiles && Object.keys(s.tiles).length ? s.tiles : d.tiles;
+  out.prog = s.prog || {};
+  out.daily = s.daily || {};
+  out.decks = Array.isArray(s.decks) ? s.decks : d.decks;
+  out.questions = Array.isArray(s.questions) ? s.questions : [];
+  if (!out.decks.length) out.decks.push({ id: 'd_' + uid(), name: '我的題庫' });
+  return out;
+}
+
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) return migrate(JSON.parse(raw)); }
+  catch (e) { console.warn('讀取存檔失敗', e); }
+  return defaults();
+}
+
+export let state = load();
+const listeners = new Set();
+export const onChange = f => listeners.add(f);
+
+let saveTimer = null;
+function persist() {
+  clearTimeout(saveTimer); saveTimer = null;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (e) { console.error(e); alert('存檔失敗：瀏覽器儲存空間可能不足，請到設定匯出備份。'); }
+}
+export function commit() {
+  state.updatedAt = Date.now();
+  clearTimeout(saveTimer); saveTimer = setTimeout(persist, 250);
+  listeners.forEach(f => f(state));
+}
+export function replaceState(s) {
+  state = migrate(s);
+  persist();
+  listeners.forEach(f => f(state, { replaced: true }));
+}
+export function resetState(keepQuestions) {
+  const d = defaults();
+  if (keepQuestions) { d.decks = state.decks; d.questions = state.questions; d.prog = state.prog; d.daily = state.daily; d.settings = state.settings; }
+  replaceState(d);
+}
+addEventListener('pagehide', () => { if (saveTimer) persist(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) persist(); });
+
+// 等級：Lv1→2 需 90 EXP，之後每級多 30
+export function levelInfo(exp) {
+  let lv = 1, acc = 0, need = 90;
+  while (exp >= acc + need) { acc += need; lv++; need = 60 + 30 * lv; }
+  return { lv, cur: exp - acc, need };
+}
+export function todayKey(d = new Date()) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}

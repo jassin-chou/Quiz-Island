@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>知識島 Quiz Island</title>
+  <meta name="theme-color" content="#3cc0d6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="world" aria-label="島嶼地圖"></canvas>
+
+  <header class="hud-top">
+    <div id="player" class="player-card"></div>
+    <div id="island-info" class="island-info"></div>
+  </header>
+
+  <button id="fit-btn" class="fit-btn" title="島嶼置中">🎯</button>
+  <nav id="dock" class="dock"></nav>
+  <aside id="tile-panel" class="tile-panel hidden"></aside>
+
+  <div id="modals"></div>
+  <div id="toasts"></div>
+
+  <noscript>需要啟用 JavaScript 才能遊玩。</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
