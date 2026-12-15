@@ -83,7 +83,7 @@ export function showLogin(fromAction = false) {
     ];
     pw.onkeydown = e => { if (e.key === 'Enter') el.querySelector('.btn.primary')?.click(); };
     el.append(h('div', { class: 'login-card' },
-      h('div', { class: 'login-logo' }, I('map', '', 40)),
+      h('div', { class: 'login-logo' }, thumb('meadow', 'house', 138)),
       h('h1', {}, '知識島'),
       h('p', { class: 'login-sub' }, '寫題目、答題開拓，建造屬於你的島嶼，還能去朋友的島上按讚、送禮、留言。'),
       body,

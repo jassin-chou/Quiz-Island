@@ -6,7 +6,7 @@
 
 - 純前端靜態網站，用 HTML、CSS 和原生 JavaScript（ES Modules）寫成，**不需要 build**，直接部署到 GitHub Pages 即可
 - 帳號、雲端存檔和社交資料存在 **Firebase**（Authentication + Firestore）
-- 島嶼圖案全部用 Canvas 程式繪製；介面圖示使用 [Lucide](https://lucide.dev)（ISC），已內建在 `js/icons.js`，不需要另外載入
+- 地形和海浪由 Canvas 繪製，角色、建物、選單和頭像共用本機像素圖集。標題與遊戲數字採用 [俐方體 11 號](https://github.com/ACh-K/Cubic-11)（[授權](assets/OFL.txt)），輔助圖示沿用 [Lucide](https://lucide.dev)（[授權](LICENSE-lucide.txt)）。
 
 ---
 
@@ -112,8 +112,12 @@ js/farm.js              作物成長、動物飽足度／好感度／產出的�
 js/social.js            登入畫面、探索、參觀模式、按讚、送禮、留言板、島嶼動態
 js/cloud.js             Firebase 存取：登入、存檔同步、公開島嶼、社交資料
 js/render.js            六角格地圖：繪製、拖曳、縮放、點選、動畫
-js/sprites.js           地形與建物的程式繪圖
-js/icons.js             介面圖示（Lucide）與頭像
+js/sprites.js           像素地形、作物與物件快取
+js/atlas.js             圖集索引、地圖和選單圖示繪製
+assets/island.png       12 欄像素圖集，每格 64 × 64 px
+assets/frame.svg        選單和對話框的九宮格邊框
+assets/Cubic_11.woff2   本機繁體中文點陣字型
+js/icons.js             選單分類、頭像與輔助圖示
 js/catalog.js           商店清單：地形、植物、裝飾、建築、作物、動物的價格與解鎖等級
 js/quiz.js              出題、判分、間隔複習、文字匯入與匯出
 js/store.js             本機存檔、等級公式
@@ -123,10 +127,9 @@ js/sfx.js               WebAudio 合成音效
 
 ### 自訂
 
-- **新增建築**：在 `js/sprites.js` 的 `BUILDING`（或 `SCENERY`）加一個繪圖函式，再到 `js/catalog.js` 的 `OBJECTS` 加上同樣 id 的項目
-- **新增地形**：在 `TSTYLE` 加顏色、在 `DECOR` 加裝飾，再到 `TERRAINS` 加項目
+- **新增建築、植物、動物或作物**時，在 `assets/island.png` 底部擴充一列 12 格透明底圖示，每格 64 × 64 px。將遊戲物件置中靠下，依照由左至右的順序，把對應 ID 加到 `js/atlas.js` 的 `rows`。在 `js/catalog.js` 的 `OBJECTS`、`ANIMALS` 或 `CROPS` 中登錄同名 ID。地圖上物件大小可在 `js/sprites.js` 的 `sizes` 調整。
+- **新增地形**時，在 `js/sprites.js` 的 `surfaces` 新增配色，在 `terrain()` 繪製地表細節，再到 `js/catalog.js` 的 `TERRAINS` 加入同名項目。
 - **新增圖示**：從 [lucide.dev](https://lucide.dev) 找到圖示名稱，把它的 SVG 內容加進 `js/icons.js` 的 `P` 物件
-- **新增動物／作物**：動物在 `sprites.js` 的 `ANIMAL_DRAW`（多數用 `quad()` 調參數就能畫出新的四腳動物），作物在 `cropPlant()`；再到 `catalog.js` 的 `ANIMALS`／`CROPS` 加上同樣 id
 - **調整養成節奏**：飢餓速度、餵食效果、答題加速時間都在 `js/farm.js` 最上面
 - **調整獎勵**：答題獎勵在 `js/main.js` 的 `reward()`，送禮金額在 `js/cloud.js` 的 `GIFT_AMOUNT`（也要一起改 `firestore.rules` 裡的 `amount == 20`）
 

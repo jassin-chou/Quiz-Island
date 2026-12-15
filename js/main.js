@@ -1,6 +1,6 @@
 // main.js — 介面與遊戲流程
 import { state, commit, onChange, replaceState, resetState, levelInfo, uid, todayKey } from './store.js';
-import { World, key, parseKey, frontier, isFrontier, hexDist, thumb } from './render.js';
+import { World, key, parseKey, hexToWorld, frontier, isFrontier, hexDist, thumb } from './render.js';
 import { TERRAINS, OBJECTS, ANIMALS, CROPS, prosperity, unlocksAt } from './catalog.js';
 import { newAnimal, animalView, feed, collect, isFavorite, bestFood, newCrop, cropStage, cropProgress, cropLeftMs, boostCrops, fmtDur, farmAlerts } from './farm.js';
 import { pick, check, record, poolFor, deckPool, isWrongBook, answerText, parseBlocks, toBlocks, TYPE_LABEL, FORMAT_EXAMPLE, AI_PROMPT } from './quiz.js';
@@ -25,8 +25,27 @@ const world = new World($('#world'), {
 requestAnimationFrame(() => world.fit(false));
 
 function select(k) { world.sel = k; }
-const isMobile = () => innerWidth <= 760;
-function focusForPanel(k) { if (isMobile()) world.focus(k, undefined, innerHeight * .22); }
+let panelCamera = null;
+function focusForPanel(k) {
+  const panel = $('#tile-panel').getBoundingClientRect();
+  const viewport = $('#world').getBoundingClientRect();
+  const [x] = hexToWorld(...parseKey(k));
+  panelCamera ??= { ...world.cam };
+  if (panel.width > innerWidth * .8) {
+    const top = $('.hud-top').getBoundingClientRect().bottom;
+    const gap = Math.max(110, panel.top - top);
+    const scale = Math.min(panelCamera.z, gap / 320);
+    world.focus(k, scale, (viewport.height - panel.top - top) / 2);
+  } else {
+    const scale = Math.min(panelCamera.z, viewport.width / 575);
+    const center = world.camTarget || world.cam;
+    if (Math.abs((x - center.x) * scale) > viewport.width / 2 - 100) world.focus(k, scale);
+    else if (scale < center.z) world.camTarget = { ...center, z: scale };
+  }
+}
+addEventListener('resize', () => {
+  if (panelCamera && world.sel) focusForPanel(world.sel);
+});
 function onTap(k) {
   if (social.visiting()) { social.onVisitTap(k); return; }
   if (state.tiles[k]) { sfx.click(); select(k); openTilePanel(k); focusForPanel(k); }
@@ -41,8 +60,8 @@ function renderHUD() {
   card.append(
     h('button', { class: 'avatar', title: '編輯個人資料', onclick: openProfile }, avatarEl(p.avatar, p.color, 40), h('span', { class: 'lv' }, 'Lv.' + L.lv)),
     h('div', { class: 'pc-body' },
-      h('div', { class: 'pc-name' }, p.name),
-      h('div', { class: 'pc-coins' }, h('span', { class: 'coin' }, '$'), h('b', {}, p.coins.toLocaleString())),
+      h('div', { class: 'pc-name', title: p.name }, p.name),
+      h('div', { class: 'pc-coins' }, I('coins', 'coin', 21), h('b', {}, p.coins.toLocaleString())),
       h('div', { class: 'pc-exp', title: `EXP ${L.cur} / ${L.need}` }, h('div', { class: 'bar' }, h('i', { style: { width: Math.min(100, L.cur / L.need * 100) + '%' } })), h('small', {}, `${L.cur}/${L.need}`))),
   );
   const info = $('#island-info'); info.innerHTML = '';
@@ -52,7 +71,7 @@ function renderHUD() {
     state.decks.map(d => h('option', { value: d.id, selected: state.settings.deck === d.id }, `${d.name}（${deckPool(state, d.id).length}）`)));
   sel.value = state.decks.some(d => d.id === state.settings.deck) ? state.settings.deck : 'all';
   info.append(
-    h('div', { class: 'island-name' }, I('map'), p.island),
+    h('div', { class: 'island-name' }, I('map'), h('b', { title: p.island }, p.island)),
     h('div', { class: 'stats-row' },
       h('span', { title: '土地數' }, I('hexagon'), Object.keys(state.tiles).length),
       h('span', { title: '繁榮度' }, I('sparkles'), prosperity(state.tiles).toLocaleString()),
@@ -71,7 +90,7 @@ function renderDock() {
     b('book-x', '錯題本', openWrongBook),
     b('chart-column', '統計', openStats),
   );
-  const s = (ic, title, fn, extra) => h('button', { class: 'side-btn', title, onclick: () => { sfx.click(); fn(); } }, I(ic), extra);
+  const s = (ic, title, fn, extra) => h('button', { class: 'side-btn', title, 'aria-label': title, onclick: () => { sfx.click(); fn(); } }, I(ic), extra);
   $('#side-btns').append(
     s('shopping-basket', '農場與倉庫', openFarm, h('span', { id: 'farm-badge', class: 'badge-dot green' })),
     s('bell', '島嶼動態（禮物、訪客、留言）', social.openInbox, h('span', { id: 'bell-badge', class: 'badge-dot' })),
@@ -82,10 +101,18 @@ function renderDock() {
 // ================= 土地面板 =================
 let panelTab = 'terrain';
 let panelTimer = null;
-function closePanel() { clearInterval(panelTimer); const p = $('#tile-panel'); p.classList.add('hidden'); p.classList.remove('mini'); p.innerHTML = ''; }
+function closePanel() {
+  clearInterval(panelTimer);
+  const p = $('#tile-panel');
+  p.classList.add('hidden'); p.classList.remove('mini'); p.innerHTML = '';
+  if (panelCamera) {
+    world.camTarget = panelCamera;
+    panelCamera = null;
+  }
+}
 function panelHead(icon, title, sub) {
   return h('div', { class: 'tp-head' }, icon, h('div', { class: 'tp-title' }, h('b', {}, title), h('small', {}, sub)),
-    h('button', { class: 'x', onclick: () => { closePanel(); select(null); } }, I('x')));
+    h('button', { class: 'x', 'aria-label': '關閉建設選單', onclick: () => { closePanel(); select(null); } }, I('x')));
 }
 const foodName = id => CROPS[id]?.name || id;
 const hearts = n => h('span', { class: 'hearts', title: `好感度 ${n}/5` }, [...Array(5)].map((_, i) => I('heart', i < n ? 'on' : '', 13)));
@@ -100,16 +127,16 @@ function tileTitle(tile) {
 function openTilePanel(k) {
   const tile = state.tiles[k]; if (!tile) return closePanel();
   clearInterval(panelTimer);
-  const p = $('#tile-panel'); p.innerHTML = ''; p.classList.remove('hidden', 'mini');
+  const p = $('#tile-panel'); p.innerHTML = ''; p.classList.remove('hidden', 'mini'); p.scrollTop = 0;
   const lv = levelInfo(state.player.exp).lv;
-  const tabs = [['terrain', 'layers', '地形'], ['plant', 'flower', '植物'], ['decor', 'palette', '裝飾'], ['building', 'house', '建築'], ['animal', 'paw-print', '動物']];
+  const tabs = [['terrain', 'layers', '地形'], ['plant', 'flower', '植物'], ['decor', 'decoration', '裝飾'], ['building', 'house', '建築'], ['animal', 'paw-print', '動物']];
   if (tile.t === 'farm') tabs.push(['crop', 'wheat', '農作']);
   if (!tabs.some(t => t[0] === panelTab)) panelTab = 'terrain';
   let entries;
-  if (panelTab === 'terrain') entries = Object.entries(TERRAINS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.t === id, img: () => thumb(id, null, 68) }));
-  else if (panelTab === 'animal') entries = Object.entries(ANIMALS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.a?.id === id, img: () => thumb(tile.t, null, 68, { animal: id }), sub: '愛吃' + it.likes.map(foodName).join('、') }));
-  else if (panelTab === 'crop') entries = Object.entries(CROPS).map(([id, it]) => ({ id, it, price: it.seed, cur: tile.c?.id === id, img: () => thumb('farm', null, 68, { crop: id, stage: 3 }), sub: `${fmtDur(it.min * 60e3)}・收 ${it.yield}` }));
-  else entries = Object.entries(OBJECTS).filter(([, o]) => o.cat === panelTab).map(([id, it]) => ({ id, it, price: it.price, cur: tile.o === id, img: () => thumb(tile.t, id, 68) }));
+  if (panelTab === 'terrain') entries = Object.entries(TERRAINS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.t === id, img: () => thumb(id, null, 80) }));
+  else if (panelTab === 'animal') entries = Object.entries(ANIMALS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.a?.id === id, img: () => thumb(null, null, 80, { animal: id }), sub: '愛吃' + it.likes.map(foodName).join('、') }));
+  else if (panelTab === 'crop') entries = Object.entries(CROPS).map(([id, it]) => ({ id, it, price: it.seed, cur: tile.c?.id === id, img: () => thumb(null, null, 80, { food: id }), sub: `${fmtDur(it.min * 60e3)}・收 ${it.yield}` }));
+  else entries = Object.entries(OBJECTS).filter(([, o]) => o.cat === panelTab).map(([id, it]) => ({ id, it, price: it.price, cur: tile.o === id, img: () => thumb(null, id, 80) }));
   const grid = h('div', { class: 'item-grid' }, entries.map(({ id, it, price, cur, img, sub }) => {
     const locked = lv < it.lv, afford = state.player.coins >= price;
     return h('button', {
@@ -131,7 +158,7 @@ function openTilePanel(k) {
   p.append(...[
     panelHead(tileThumb(tile, 56), tileTitle(tile), '點選下方項目來建設這塊土地'),
     status,
-    h('div', { class: 'tabs' }, tabs.map(([id, ic, label]) => h('button', { class: 'tab' + (panelTab === id ? ' on' : ''), onclick: () => { panelTab = id; openTilePanel(k); } }, I(ic), h('span', {}, label)))),
+    h('div', { class: 'tabs' }, tabs.map(([id, ic, label]) => h('button', { 'aria-pressed': String(panelTab === id), class: 'tab' + (panelTab === id ? ' on' : ''), onclick: () => { panelTab = id; openTilePanel(k); } }, I(ic, 'category'), h('span', {}, label)))),
     hint ? h('div', { class: 'tab-hint' }, I('info'), ' ', hint) : null,
     grid,
     obj ? h('div', { class: 'tp-foot' }, h('button', { class: 'btn ghost', onclick: () => removeObj(k) }, I('trash-2'), ` 拆除${obj.name}（退還 `, coin(Math.floor(obj.price / 2)), '）')) : null,
@@ -260,7 +287,7 @@ function openFarm() {
   const m = openModal({ icon: 'shopping-basket', title: '農場與倉庫', body, wide: true });
   render();
   const timer = setInterval(() => { if (!body.isConnected) return clearInterval(timer); render(); }, 10000);
-  function goto(k) { m.close(); select(k); world.focus(k); openTilePanel(k); }
+  function goto(k) { m.close(); select(k); openTilePanel(k); world.focus(k); focusForPanel(k); }
   function render() {
     body.innerHTML = '';
     const entries = Object.entries(state.tiles);
@@ -548,7 +575,7 @@ function openBank() {
     side.innerHTML = '';
     side.append(
       h('button', { class: 'deck-item' + (cur === 'all' ? ' on' : ''), onclick: () => { cur = 'all'; render(); } }, h('span', {}, I('layers'), ' 全部題目'), h('small', {}, state.questions.length)),
-      state.decks.map(d => h('button', { class: 'deck-item' + (cur === d.id ? ' on' : ''), onclick: () => { cur = d.id; render(); } }, h('span', {}, I('book-open'), ' ' + d.name), h('small', {}, deckPool(state, d.id).length))),
+      ...state.decks.map(d => h('button', { class: 'deck-item' + (cur === d.id ? ' on' : ''), onclick: () => { cur = d.id; render(); } }, h('span', {}, I('book-open'), ' ' + d.name), h('small', {}, deckPool(state, d.id).length))),
       h('button', { class: 'btn small add-deck', onclick: addDeck }, '＋ 新增題庫'));
     main.innerHTML = '';
     const searchInp = h('input', { class: 'input', placeholder: '搜尋題目…', value: search, oninput: e => { search = e.target.value; renderList(); } });
@@ -811,7 +838,7 @@ function openStats() {
       h('h3', {}, '近 14 天作答'),
       h('div', { class: 'chart' }, days.map(d => h('div', { class: 'col-bar', title: `${d.label}：答對 ${d.c}、答錯 ${d.w}` },
         h('div', { class: 'stack' }, h('i', { class: 'w', style: { height: d.w / max * 100 + '%' } }), h('i', { class: 'c', style: { height: d.c / max * 100 + '%' } })),
-        h('small', {}, d.label)))),
+        h('small', { title: d.label }, h('span', {}, d.label.split('/')[0] + '/'), d.label.split('/')[1])))),
       h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'c' }), '答對'), h('span', {}, h('i', { class: 'w' }), '答錯')),
       h('h3', {}, '各題庫表現'),
       h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, '題庫'), h('th', {}, '題數'), h('th', {}, '作答'), h('th', {}, '正確率'), h('th', {}, '熟練')),
@@ -836,7 +863,7 @@ function openProfile() {
   const grid = h('div', { class: 'avatar-grid' }, AVATARS.map(a => h('button', {
     class: 'av' + (a === av ? ' on' : ''), title: a,
     onclick: e => { av = a; grid.querySelectorAll('.av').forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); upd(); },
-  }, I(a, '', 24))));
+  }, I('av-' + a, '', 32))));
   const colors = h('div', { class: 'color-row' }, AVATAR_COLORS.map((c, i) => h('button', {
     class: 'swatch' + (i === color ? ' on' : ''), style: { background: c },
     onclick: e => { color = i; colors.querySelectorAll('.swatch').forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); upd(); },
@@ -969,7 +996,7 @@ function openSettings() {
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn small danger-ghost', onclick: async () => { if (await confirmBox('重置島嶼、金幣與等級？\n（題庫與作答紀錄會保留）', { danger: true, ok: '重置島嶼' })) { resetState(true); state.updatedAt = Date.now(); commit(); closePanel(); select(null); world.fit(); m.close(); } } }, I('rotate-ccw'), ' 重置島嶼'),
         h('button', { class: 'btn small danger-ghost', onclick: async () => { if (await confirmBox('刪除所有資料（包含題庫）並重新開始？此動作無法復原。', { danger: true, ok: '全部刪除' })) { resetState(false); state.updatedAt = Date.now(); commit(); closePanel(); select(null); world.fit(); m.close(); } } }, I('trash-2'), ' 全部重置')),
-      h('p', { class: 'muted small center' }, '知識島 Quiz Island・圖示來自 Lucide（ISC）'),
+      h('p', { class: 'muted small center' }, '知識島 Quiz Island・俐方體 11 號・Lucide 圖示'),
     ],
   });
   refresh();

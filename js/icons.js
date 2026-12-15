@@ -1,3 +1,4 @@
+import { pixelIcon } from './atlas.js';
 // icons.js — Lucide 圖示（ISC License, https://lucide.dev），只收錄本專案用到的圖示
 const P = {
 "library": "<path d=\"m16 6 4 14\"/> <path d=\"M12 6v14\"/> <path d=\"M8 8v12\"/> <path d=\"M4 4v16\"/>",
@@ -127,7 +128,33 @@ const P = {
 };
 
 const NS = 'http://www.w3.org/2000/svg';
+// 建設選單使用單色像素圖示，隨分頁狀態變換顏色。
+const categories = {
+  layers: ['0000011100000','0001100011000','0110000000110','1000000000001','0110000000110','0001100011000','1100011100011','0011000001100','1000111110001','0110000000110','0001100011000','0000011100000'],
+  flower: ['0000011100000','0000100010000','0111100011110','1000011100001','1000100010001','0110101010110','0010100010100','0100011100010','1000101010001','1001001001001','0110011100110','0000100010000','0000011100000'],
+  decoration: ['0000000010000','0000000010000','0000000111000','0000001000100','0010110000011','0111001000100','0010000111000','0000100010000','0001010010000','0110001100000','0001010000100','0000100001110','0000000000100'],
+  house: ['0000001000110','0000011100110','0000110110110','0001100011110','0011000001110','0110000000110','1100000000011','0100011100010','0100010100010','0100010100010','0100010100010','0111110111110'],
+  'paw-print': ['0001100011000','0010010100100','0010010100100','0001100011000','0100000000010','1010011100101','1010100010101','0101000001010','0010000000100','0100000000010','0100011100010','0011100011100'],
+  wheat: ['0000000001111','0000000010001','0000100010001','0001010011110','0001011100000','0100110000010','1010101111100','1011100000000','0101000001000','0010111110000','0110000000000','1100000000000'],
+};
+function categoryIcon(name) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class','ic category');
+  svg.setAttribute('aria-hidden','true');
+  svg.setAttribute('viewBox','-1 -1 15 15');
+  const path = document.createElementNS(NS,'path');
+  const pixels = categories[name].flatMap((row,y) =>
+    [...row].map((v,x) => v === '1' ? 'M' + x + ' ' + y + 'h1.35v1.35h-1.35Z' : ''));
+  path.setAttribute('d',pixels.join(''));
+  path.setAttribute('fill','currentColor');
+  svg.append(path);
+  return svg;
+}
 export function icon(name, { size = 20, cls = '', stroke = 2, title } = {}) {
+  if (cls === 'category' && categories[name]) return categoryIcon(name);
+  const alias = { gift: 'chest', 'message-circle': 'scroll', 'share-2': 'map', 'pencil-line': 'pencil' };
+  const art = pixelIcon(alias[name] || name, size, cls);
+  if (art) { if (title) art.title = title; return art; }
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', size); svg.setAttribute('height', size);
@@ -147,7 +174,7 @@ export function avatarEl(av = 'cat', color = 0, size = 22) {
   const span = document.createElement('span');
   span.className = 'av-icon';
   span.style.setProperty('--av', AVATAR_COLORS[(color | 0) % AVATAR_COLORS.length]);
-  span.append(icon(name, { size }));
+  span.append(icon('av-' + name, { size }));
   return span;
 }
 
