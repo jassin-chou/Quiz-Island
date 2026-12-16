@@ -89,7 +89,7 @@ function panelHead(icon, title, sub) {
     h('button', { class: 'x', onclick: () => { closePanel(); select(null); } }, I('x')));
 }
 const foodName = id => CROPS[id]?.name || id;
-const hearts = n => h('span', { class: 'hearts', title: `好感度 ${n}/5` }, [...Array(5)].map((_, i) => I('heart', i < n ? 'on' : '', 13)));
+const hearts = (n, love) => h('span', { class: 'hearts', title: love != null ? `愛心 ${Math.min(love, 50)}/50，產出 +${Math.min(love, 50) * 2}%` : `好感度 ${n}/5` }, [...Array(5)].map((_, i) => I('heart', i < n ? 'on' : '', 13)));
 const meter = (label, pct, cls) => h('div', { class: 'meter ' + cls }, h('span', {}, label), h('div', { class: 'meter-bar' }, h('i', { style: { width: Math.round(pct) + '%' } })), h('b', {}, Math.round(pct) + '%'));
 function tileThumb(tile, size) {
   return thumb(tile.t, tile.o, size, { animal: tile.a?.id, crop: tile.c?.id, stage: tile.c ? cropStage(tile.c) : undefined });
@@ -108,7 +108,7 @@ function openTilePanel(k) {
   if (!tabs.some(t => t[0] === panelTab)) panelTab = 'terrain';
   let entries;
   if (panelTab === 'terrain') entries = Object.entries(TERRAINS).filter(([, it]) => terrainGroup === 'all' || it.g === terrainGroup).map(([id, it]) => ({ id, it, price: it.price, cur: tile.t === id, img: () => thumb(id, null, 68) }));
-  else if (panelTab === 'animal') entries = Object.entries(ANIMALS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.a?.id === id, img: () => thumb(tile.t, null, 68, { animal: id }), sub: '愛吃' + it.likes.map(foodName).join('、') }));
+  else if (panelTab === 'animal') entries = Object.entries(ANIMALS).map(([id, it]) => ({ id, it, price: it.price, cur: tile.a?.id === id, img: () => thumb(tile.t, null, 68, { animal: id }), sub: `每小時 ${it.rate} 金幣・愛吃` + it.likes.map(foodName).join('、') }));
   else if (panelTab === 'crop') entries = Object.entries(CROPS).map(([id, it]) => ({ id, it, price: it.seed, cur: tile.c?.id === id, img: () => thumb('farm', null, 68, { crop: id, stage: 3 }), sub: `${fmtDur(it.min * 60e3)}・收 ${it.yield}` }));
   else entries = Object.entries(OBJECTS).filter(([, o]) => o.cat === panelTab).map(([id, it]) => ({ id, it, price: it.price, cur: tile.o === id, img: () => thumb(tile.t, id, 68) }));
   const grid = h('div', { class: 'item-grid' }, entries.map(({ id, it, price, cur, img, sub }) => {
@@ -153,9 +153,9 @@ function animalCard(k, a) {
   return h('div', { class: 'status-card' + (v.hungry ? ' warn' : '') },
     thumb(null, null, 52, { animal: a.id }),
     h('div', { class: 'sc-main' },
-      h('div', { class: 'sc-title' }, h('b', {}, d.name), hearts(v.loveLv)),
+      h('div', { class: 'sc-title' }, h('b', {}, d.name), hearts(v.loveLv, v.love)),
       meter('飽足', v.full, v.hungry ? 'bad' : 'ok'),
-      h('div', { class: 'muted small' }, v.full <= 0 ? '餓扁了，沒有力氣產出金幣…' : v.hungry ? '肚子餓了！快餵牠吧' : `每小時產出 ${v.rate.toFixed(1)} 金幣`, '・最愛：', d.likes.map(foodName).join('、')),
+      h('div', { class: 'muted small' }, v.full <= 0 ? '餓扁了，沒有力氣產出金幣…' : v.hungry ? '肚子餓了！快餵牠吧' : `每小時產出 ${v.rate.toFixed(1)} 金幣`, v.bonus > 0 ? `（愛心加成 +${Math.round(v.bonus * 100)}%）` : '', '・最愛：', d.likes.map(foodName).join('、')),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn small primary', onclick: () => pickFood(a.id, food => feedOwn(k, food)) }, I('utensils'), ' 餵食'),
         h('button', { class: 'btn small', disabled: v.prod < 1, onclick: () => collectAnimal(k) }, I('hand-coins'), ` 收集 ${Math.floor(v.prod)}`),
@@ -405,7 +405,7 @@ function openFarm() {
         const v = animalView(t.a), d = ANIMALS[t.a.id];
         return h('div', { class: 'farm-row' + (v.hungry ? ' warn' : '') },
           thumb(null, null, 44, { animal: t.a.id }),
-          h('div', { class: 'grow' }, h('button', { class: 'link-btn', onclick: () => goto(k) }, h('b', {}, d.name)), ' ', hearts(v.loveLv), meter('飽足', v.full, v.hungry ? 'bad' : 'ok')),
+          h('div', { class: 'grow' }, h('button', { class: 'link-btn', onclick: () => goto(k) }, h('b', {}, d.name)), ' ', hearts(v.loveLv, v.love), meter('飽足', v.full, v.hungry ? 'bad' : 'ok')),
           h('button', { class: 'btn small', onclick: () => pickFood(t.a.id, f => { feedOwn(k, f); render(); }) }, I('utensils'), ' 餵'),
           h('button', { class: 'btn small', disabled: v.prod < 1, onclick: () => { collectAnimal(k); render(); } }, I('hand-coins'), ' ', Math.floor(v.prod)));
       })) : h('p', { class: 'muted' }, '還沒有動物。點一塊土地，在「動物」分頁領養一隻吧！'),

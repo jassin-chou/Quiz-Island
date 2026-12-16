@@ -9,8 +9,11 @@ export const QUIZ_BOOST_MS = 5 * 60e3; // 答對一題，所有作物加速 5 �
 
 // ---------- 動物 ----------
 export const newAnimal = id => ({ id, full: 70, t: Date.now(), love: 0, prod: 0 });
-export const loveLevel = love => Math.min(5, Math.floor((love || 0) / 5));
-export const animalRate = a => (ANIMALS[a.id]?.rate || 0) * (1 + loveLevel(a.love) * .1); // 好感度每級 +10% 產出
+// 好感度：每 1 點愛心 +2% 產出，最多 50 點（產出變成 2 倍）；愛心 5 顆，每 10 點一顆
+export const LOVE_MAX = 50;
+export const loveBonus = love => Math.min(LOVE_MAX, love || 0) * 0.02;
+export const loveLevel = love => Math.min(5, Math.floor((love || 0) / 10));
+export const animalRate = a => (ANIMALS[a.id]?.rate || 0) * (1 + loveBonus(a.love));
 
 export function animalView(a, now = Date.now()) {
   const hrs = Math.max(0, (now - (a.t || now)) / 36e5);
@@ -18,7 +21,7 @@ export function animalView(a, now = Date.now()) {
   const rate = animalRate(a);
   const full = Math.max(0, (a.full || 0) - hrs * HUNGER_PER_HOUR);
   const prod = Math.min(rate * PROD_CAP_HOURS, (a.prod || 0) + fedHours * rate);
-  return { full, prod, rate, hungry: full < HUNGRY_AT, ready: prod >= Math.max(1, rate), love: a.love || 0, loveLv: loveLevel(a.love) };
+  return { full, prod, rate, hungry: full < HUNGRY_AT, ready: prod >= Math.max(1, rate), love: a.love || 0, loveLv: loveLevel(a.love), bonus: loveBonus(a.love) };
 }
 export function settle(a, now = Date.now()) {
   const v = animalView(a, now);
