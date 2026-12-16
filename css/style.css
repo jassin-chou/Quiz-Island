@@ -499,6 +499,22 @@ body.visiting #dock, body.visiting #island-info, body.visiting #side-btns, body.
 .dev-tools { background: #fff8e6; border: 1px dashed #f2c46b; border-radius: 14px; padding: 10px 14px; }
 @media (max-width: 760px) { .plant-foot { bottom: -20px; margin: 0 -18px -20px; padding: 12px 18px; } .st-all { display: none; } }
 
+.packs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.packs-head h3 { margin: 0 0 4px; }
+.packs-head p { margin: 0; }
+.pack-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.pack-card { display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.pack-card.done { background: var(--surface-2); border-color: transparent; }
+.pack-ic { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-strong); flex: none; }
+.pack-info { flex: 1; min-width: 0; }
+.pack-info b { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.pack-info p { margin: 3px 0 4px; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
+.pack-count { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; }
+.pack-card.done .pack-count { background: var(--surface); }
+.pack-sample { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pack-done { display: inline-flex; align-items: center; gap: 4px; color: var(--success); font-weight: 600; font-size: 14px; white-space: nowrap; }
+@media (max-width: 760px) { .packs-head { flex-direction: column; } .pack-card { flex-wrap: wrap; } .pack-card > .btn, .pack-card > .pack-done { margin-left: 58px; } }
+
 /* ================= 手機 ================= */
 @media (max-width: 760px) {
   .hud-top { top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; gap: 8px; }
