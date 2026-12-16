@@ -116,7 +116,7 @@ code { background: var(--surface-2); border: 1px solid var(--line); padding: 1px
 .tab .ic { width: 18px; height: 18px; }
 .tab:hover { color: var(--ink); }
 .tab.on { background: var(--surface); color: var(--accent-strong); box-shadow: var(--shadow-sm); }
-.chips { display: flex; gap: 6px; padding: 12px 14px 0; overflow-x: auto; scrollbar-width: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px 0; }
 .chips::-webkit-scrollbar { display: none; }
 .chip-btn { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .chip-btn:hover { border-color: #cfd4dc; }
@@ -474,6 +474,30 @@ body.visiting #dock, body.visiting #island-info, body.visiting #side-btns, body.
 .pc-cost .ic { width: 14px; height: 14px; }
 .plant-card.poor .pc-cost { color: var(--danger); }
 @media (max-width: 1100px) { .farm-bar { bottom: calc(100px + env(safe-area-inset-bottom)); } }
+
+.plant-picker .plan-last { justify-content: flex-start; border: 1px dashed var(--line); margin-bottom: 12px; }
+.plant-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.plant-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 14px; padding: 4px 10px 4px 4px; transition: border-color .15s, background .15s; }
+.plant-row.on { border-color: var(--accent); background: var(--accent-soft); }
+.plant-row.locked { opacity: .45; }
+.plant-row.locked img { filter: grayscale(1); }
+.pr-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pr-info small { color: var(--muted); font-size: 12px; display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.pr-info .coin-txt { font-size: 12px; }
+.pr-lock { color: var(--muted); padding-right: 6px; }
+.stepper { display: flex; align-items: center; gap: 6px; }
+.st-btn { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 16px; font-weight: 700; color: var(--ink-2); display: grid; place-items: center; }
+.st-btn:not(:disabled):hover { border-color: var(--accent); color: var(--accent-strong); }
+.st-btn:disabled { opacity: .35; }
+.st-num { min-width: 26px; text-align: center; font-weight: 800; font-size: 16px; }
+.st-all { font-size: 12px; margin-left: 2px; }
+.st-all:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.plant-foot { position: sticky; bottom: -24px; margin: 0 -24px -24px; padding: 14px 24px; background: var(--surface); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+.pf-sum { flex: 1; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 14px; color: var(--ink-2); }
+.pf-sum span { display: inline-flex; align-items: center; gap: 4px; }
+.pf-sum .over { color: var(--danger); }
+.dev-tools { background: #fff8e6; border: 1px dashed #f2c46b; border-radius: 14px; padding: 10px 14px; }
+@media (max-width: 760px) { .plant-foot { bottom: -20px; margin: 0 -18px -20px; padding: 12px 18px; } .st-all { display: none; } }
 
 /* ================= 手機 ================= */
 @media (max-width: 760px) {

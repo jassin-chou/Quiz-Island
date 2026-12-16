@@ -151,12 +151,12 @@ export const ANIMALS = {
   sheep:    { name: '綿羊',   price: 120, lv: 2, likes: ['wheat', 'cabbage'],       rate: 8 },
   pig:      { name: '小豬',   price: 140, lv: 3, likes: ['pumpkin', 'corn', 'watermelon'], rate: 9 },
   goat:     { name: '山羊',   price: 140, lv: 3, likes: ['cabbage', 'carrot'],      rate: 9 },
-  panda:    { name: '熊貓',   price: 400, lv: 3, likes: ['shoot'],                  rate: 30 },
   cow:      { name: '乳牛',   price: 200, lv: 4, likes: ['wheat', 'corn'],          rate: 14 },
   deer:     { name: '梅花鹿', price: 220, lv: 5, likes: ['carrot', 'strawberry'],   rate: 15 },
   horse:    { name: '小馬',   price: 260, lv: 5, likes: ['carrot', 'wheat'],        rate: 18 },
   alpaca:   { name: '羊駝',   price: 300, lv: 6, likes: ['wheat', 'strawberry'],    rate: 21 },
   capybara: { name: '水豚',   price: 320, lv: 7, likes: ['watermelon', 'pumpkin'],  rate: 23 },
+  panda:    { name: '熊貓',   price: 400, lv: 3, likes: ['shoot'],                  rate: 30 },
 };
 
 export function prosperity(tiles) {
