@@ -385,7 +385,7 @@ textarea.input { resize: vertical; line-height: 1.55; }
 .visit-bar, .visit-dock { display: none; }
 body.visiting .visit-bar { display: flex; }
 body.visiting .visit-dock { display: flex; }
-body.visiting #dock, body.visiting #island-info, body.visiting #side-btns { display: none; }
+body.visiting #dock, body.visiting #island-info, body.visiting #side-btns, body.visiting #farm-bar { display: none !important; }
 .visit-bar { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 4; align-items: center; gap: 12px; padding: 8px 8px 8px 10px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 20px; box-shadow: var(--shadow); max-width: calc(100% - 28px); }
 .visit-bar > .av-icon { padding: 9px; }
 .vb-text { display: flex; flex-direction: column; min-width: 0; }
@@ -445,6 +445,36 @@ body.visiting #dock, body.visiting #island-info, body.visiting #side-btns { disp
 .farm h3 { margin: 20px 0 10px; }
 .farm h3:first-child { margin-top: 4px; }
 
+/* ================= 農場快捷列 ================= */
+.farm-bar { position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 4; display: flex; gap: 4px; padding: 6px;
+  background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 20px; box-shadow: var(--shadow); }
+.fbar-btn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; border-radius: 14px; padding: 7px 10px 6px; min-width: 58px; font-size: 12px; font-weight: 600; color: var(--muted); transition: background .15s, color .15s; }
+.fbar-btn .ic { width: 22px; height: 22px; }
+.fbar-btn:hover { background: var(--surface-2); color: var(--ink); }
+.fbar-btn.has { color: var(--ink); }
+.fbar-btn.fb-harvest.has .ic { color: #ca8a04; }
+.fbar-btn.fb-plant.has .ic { color: #65a30d; }
+.fbar-btn.fb-collect.has .ic { color: var(--coin); }
+.fbar-btn.fb-feed.has .ic { color: var(--danger); }
+.fbar-count:empty { display: none; }
+.fbar-count { position: absolute; top: 0; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; }
+.fb-collect .fbar-count { background: var(--coin); }
+.fb-feed .fbar-count { background: var(--danger); }
+.farm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.plant-modal { width: min(620px, 100%); }
+.btn.full { width: 100%; margin-bottom: 14px; }
+.plant-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.plant-card { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 6px 10px 6px 4px; transition: border-color .15s, transform .12s; }
+.plant-card:not(:disabled):hover { border-color: var(--accent); transform: translateY(-1px); }
+.plant-card.locked { opacity: .45; }
+.plant-card.locked img { filter: grayscale(1); }
+.plant-card .pc-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.plant-card .pc-info small { color: var(--muted); font-size: 12px; }
+.pc-cost { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; margin-top: 2px; }
+.pc-cost .ic { width: 14px; height: 14px; }
+.plant-card.poor .pc-cost { color: var(--danger); }
+@media (max-width: 1100px) { .farm-bar { bottom: calc(100px + env(safe-area-inset-bottom)); } }
+
 /* ================= 手機 ================= */
 @media (max-width: 760px) {
   .hud-top { top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; gap: 8px; }
@@ -482,4 +512,7 @@ body.visiting #dock, body.visiting #island-info, body.visiting #side-btns { disp
   .visit-bar { left: 10px; right: 10px; transform: none; }
   body.visiting #player { display: none; }
   #toasts { top: 76px; }
+  .farm-bar { left: 10px; bottom: calc(92px + env(safe-area-inset-bottom)); border-radius: 18px; padding: 4px; }
+  .fbar-btn { min-width: 50px; padding: 6px 6px 5px; font-size: 11px; }
+  .fbar-btn .ic { width: 20px; height: 20px; }
 }
