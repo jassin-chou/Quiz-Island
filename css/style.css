@@ -513,7 +513,21 @@ body.visiting #dock, body.visiting #island-info, body.visiting #side-btns, body.
 .pack-card.done .pack-count { background: var(--surface); }
 .pack-sample { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pack-done { display: inline-flex; align-items: center; gap: 4px; color: var(--success); font-weight: 600; font-size: 14px; white-space: nowrap; }
-@media (max-width: 760px) { .packs-head { flex-direction: column; } .pack-card { flex-wrap: wrap; } .pack-card > .btn, .pack-card > .pack-done { margin-left: 58px; } }
+.pack-sec { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.pack-sec h3 { display: flex; align-items: center; gap: 8px; }
+.level-grid { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.level-row { display: grid; grid-template-columns: minmax(120px, 1fr) 1.3fr 1.3fr 92px; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.level-row.done { background: var(--surface-2); border-color: transparent; }
+.level-name { display: flex; flex-direction: column; line-height: 1.3; }
+.level-name small { font-size: 12px; }
+.level-pack { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px 6px 12px; min-height: 44px; }
+.level-row.done .level-pack { border-color: transparent; }
+.level-pack > div { display: flex; flex-direction: column; line-height: 1.3; font-size: 14px; }
+.level-pack > div span { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.level-pack small { font-size: 12px; }
+.level-pack .pack-done { font-size: 13px; }
+@media (max-width: 760px) { .packs-head { flex-direction: column; } .pack-card { flex-wrap: wrap; } .pack-card > .btn, .pack-card > .pack-done { margin-left: 58px; } .pack-info { flex-basis: calc(100% - 58px); }
+  .level-row { grid-template-columns: 1fr 1fr; } .level-name { grid-column: 1 / -1; flex-direction: row; gap: 8px; align-items: baseline; } .level-row > .btn, .level-row > span:last-child { display: none; } .level-pack .lbl { display: none; } .level-pack .btn.small { padding: 0 10px; } .level-pack { padding-left: 10px; } }
 
 /* ================= 手機 ================= */
 @media (max-width: 760px) {
