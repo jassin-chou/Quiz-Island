@@ -137,26 +137,26 @@ export const CROPS = {
   cabbage:    { name: '高麗菜', seed: 10, min: 60,  yield: 3, lv: 2 },
   corn:       { name: '玉米',   seed: 12, min: 90,  yield: 4, lv: 2 },
   strawberry: { name: '草莓',   seed: 15, min: 120, yield: 5, lv: 3 },
-  shoot:      { name: '竹筍',   seed: 15, min: 120, yield: 3, lv: 4 },
+  shoot:      { name: '竹筍',   seed: 15, min: 120, yield: 3, lv: 3 },
   pumpkin:    { name: '南瓜',   seed: 20, min: 180, yield: 3, lv: 4 },
   watermelon: { name: '西瓜',   seed: 25, min: 240, yield: 2, lv: 5 },
   pineapple:  { name: '鳳梨',   seed: 30, min: 300, yield: 3, lv: 6 },
 };
 
-// 動物：likes = 最愛的食物（餵最愛的效果較好），rate = 吃飽時每小時產出的金幣
+// 動物：likes = 最愛的食物，rate = 吃飽時每小時產出的金幣（越貴產出越多，回本也越快）
 export const ANIMALS = {
-  chicken:  { name: '小雞',   price: 60,  lv: 1, likes: ['corn', 'wheat'],          rate: 3 },
-  rabbit:   { name: '兔子',   price: 80,  lv: 1, likes: ['carrot', 'cabbage'],      rate: 3 },
-  duck:     { name: '小鴨',   price: 80,  lv: 2, likes: ['wheat', 'cabbage'],       rate: 4 },
-  sheep:    { name: '綿羊',   price: 120, lv: 2, likes: ['wheat', 'cabbage'],       rate: 5 },
-  pig:      { name: '小豬',   price: 140, lv: 3, likes: ['pumpkin', 'corn', 'watermelon'], rate: 5 },
-  goat:     { name: '山羊',   price: 140, lv: 3, likes: ['cabbage', 'carrot'],      rate: 5 },
-  cow:      { name: '乳牛',   price: 200, lv: 4, likes: ['wheat', 'corn'],          rate: 7 },
-  deer:     { name: '梅花鹿', price: 220, lv: 5, likes: ['carrot', 'strawberry'],   rate: 7 },
-  horse:    { name: '小馬',   price: 260, lv: 5, likes: ['carrot', 'wheat'],        rate: 8 },
-  alpaca:   { name: '羊駝',   price: 300, lv: 6, likes: ['wheat', 'strawberry'],    rate: 8 },
-  capybara: { name: '水豚',   price: 320, lv: 7, likes: ['watermelon', 'pumpkin'],  rate: 9 },
-  panda:    { name: '熊貓',   price: 400, lv: 8, likes: ['shoot'],                  rate: 11 },
+  chicken:  { name: '小雞',   price: 60,  lv: 1, likes: ['corn', 'wheat'],          rate: 4 },
+  rabbit:   { name: '兔子',   price: 80,  lv: 1, likes: ['carrot', 'cabbage'],      rate: 5 },
+  duck:     { name: '小鴨',   price: 80,  lv: 2, likes: ['wheat', 'cabbage'],       rate: 5 },
+  sheep:    { name: '綿羊',   price: 120, lv: 2, likes: ['wheat', 'cabbage'],       rate: 8 },
+  pig:      { name: '小豬',   price: 140, lv: 3, likes: ['pumpkin', 'corn', 'watermelon'], rate: 9 },
+  goat:     { name: '山羊',   price: 140, lv: 3, likes: ['cabbage', 'carrot'],      rate: 9 },
+  cow:      { name: '乳牛',   price: 200, lv: 4, likes: ['wheat', 'corn'],          rate: 14 },
+  deer:     { name: '梅花鹿', price: 220, lv: 5, likes: ['carrot', 'strawberry'],   rate: 15 },
+  horse:    { name: '小馬',   price: 260, lv: 5, likes: ['carrot', 'wheat'],        rate: 18 },
+  alpaca:   { name: '羊駝',   price: 300, lv: 6, likes: ['wheat', 'strawberry'],    rate: 21 },
+  capybara: { name: '水豚',   price: 320, lv: 7, likes: ['watermelon', 'pumpkin'],  rate: 23 },
+  panda:    { name: '熊貓',   price: 400, lv: 3, likes: ['shoot'],                  rate: 30 },
 };
 
 export function prosperity(tiles) {
