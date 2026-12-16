@@ -545,7 +545,8 @@ function runQuiz(opts) {
       h('p', {}, mode === 'wrong' ? '錯題本是空的，太厲害了！' : `「${deckName(deck)}」裡還沒有題目。`),
       h('div', { class: 'row center' },
         h('button', { class: 'btn', onclick: () => m.close() }, '回到島嶼'),
-        mode !== 'wrong' ? h('button', { class: 'btn primary', onclick: () => { m.close(); openBank(); } }, I('library'), ' 去新增題目') : null)));
+        mode !== 'wrong' ? h('button', { class: 'btn', onclick: () => { m.close(); openBank(); } }, I('library'), ' 去新增題目') : null,
+        mode !== 'wrong' ? h('button', { class: 'btn primary', onclick: () => { m.close(); openPacks(); } }, I('sparkles'), ' 加入內建題庫') : null)));
   }
   function show(q) {
     body.innerHTML = '';
@@ -711,6 +712,7 @@ function openBank() {
           h('button', { class: 'btn small danger-ghost', onclick: deleteDeck }, I('trash-2'), ' 刪除題庫')) : null),
       h('div', { class: 'bank-tools' },
         h('button', { class: 'btn primary', onclick: () => editQuestion(null, cur, render) }, I('plus'), ' 新增題目'),
+        h('button', { class: 'btn', onclick: () => openPacks(() => { render(); renderHUD(); }) }, I('sparkles'), ' 內建題庫'),
         h('button', { class: 'btn', onclick: () => openImport(cur, render) }, I('upload'), ' 批次匯入'),
         h('button', { class: 'btn', onclick: () => openExport(cur) }, I('download'), ' 匯出'),
         searchInp),
@@ -721,8 +723,18 @@ function openBank() {
     list.innerHTML = '';
     const s = search.trim().toLowerCase();
     const qs = deckPool(state, cur).filter(q => !s || q.q.toLowerCase().includes(s) || (q.opts || []).some(o => o.toLowerCase().includes(s)));
-    if (!qs.length) { list.append(h('div', { class: 'empty small' }, s ? '找不到符合的題目' : '這裡還沒有題目，按「新增題目」或「批次匯入」開始吧！')); return; }
-    for (const q of qs) {
+    if (!qs.length) { list.append(h('div', { class: 'empty small' }, s ? '找不到符合的題目' : '這裡還沒有題目，按「新增題目」、「內建題庫」或「批次匯入」開始吧！')); return; }
+    let shown = 0;
+    const more = h('button', { class: 'btn ghost full', onclick: () => { more.remove(); page(); } });
+    const page = () => {
+      const next = qs.slice(shown, shown + 120); shown += next.length;
+      next.forEach(row);
+      if (shown < qs.length) { more.textContent = `顯示更多（還有 ${qs.length - shown} 題）`; list.append(more); }
+    };
+    page();
+  }
+  function row(q) {
+    {
       const p = state.prog[q.id];
       const acc = p && (p.c + p.w) ? Math.round(p.c / (p.c + p.w) * 100) + '%' : '—';
       list.append(h('div', { class: 'q-row' },
@@ -835,6 +847,46 @@ function editQuestion(orig, deckHint, onSaved) {
     commit(); toast([I('check'), ' 已儲存']); onSaved && onSaved();
     m.close();
     if (again) editQuestion(null, d.deck, onSaved);
+  }
+}
+
+// ================= 內建題庫 =================
+async function openPacks(onDone) {
+  let PACKS;
+  try { ({ PACKS } = await import('./packs/toeic.js')); } catch (e) { toast('載入內建題庫失敗：' + e.message); return; }
+  const built = PACKS.map(p => ({ p, qs: p.build(), deck: 'pack_' + p.id }));
+  const body = h('div', { class: 'packs' });
+  openModal({ icon: 'sparkles', title: '內建題庫', wide: true, body, onClose: () => onDone && onDone() });
+  render();
+  function haveOf(b) { const ids = new Set(state.questions.map(q => q.id)); return b.qs.filter(q => ids.has(q.id)).length; }
+  function add(b) {
+    if (!state.decks.some(d => d.id === b.deck)) state.decks.push({ id: b.deck, name: b.p.name });
+    const ids = new Set(state.questions.map(q => q.id)); let n = 0;
+    for (const q of b.qs) if (!ids.has(q.id)) { state.questions.push({ ...q, deck: b.deck }); n++; }
+    return n;
+  }
+  function render() {
+    body.innerHTML = '';
+    const total = built.reduce((a, b) => a + b.qs.length, 0);
+    const missing = built.reduce((a, b) => a + b.qs.length - haveOf(b), 0);
+    body.append(
+      h('div', { class: 'packs-head' },
+        h('div', {}, h('h3', {}, I('graduation-cap'), ` 多益 TOEIC 練習（共 ${total.toLocaleString()} 題）`),
+          h('p', { class: 'muted small' }, '依多益常考的職場單字、Part 5 文法與搭配詞原創編寫，並非官方試題。加入後會變成你自己的題庫，可以自由編輯、刪除，也能在開拓、練習和錯題本中使用。')),
+        missing ? h('button', { class: 'btn primary', onclick: () => { let n = 0; built.forEach(b => n += add(b)); commit(); sfx.claim(); toast([I('check'), ` 已加入 ${n} 題`]); render(); } }, I('plus'), ` 全部加入（${missing} 題）`) : h('span', { class: 'pack-done' }, I('circle-check'), ' 全部都已加入')),
+      h('div', { class: 'pack-list' }, built.map(b => {
+        const have = haveOf(b), n = b.qs.length, full = have >= n;
+        return h('div', { class: 'pack-card' + (full ? ' done' : '') },
+          h('div', { class: 'pack-ic' }, I(b.p.icon || 'library', '', 22)),
+          h('div', { class: 'pack-info' },
+            h('b', {}, b.p.name, h('span', { class: 'pack-count' }, `${n} 題`)),
+            h('p', {}, b.p.desc),
+            h('div', { class: 'pack-sample muted small' }, '例：', b.qs[Math.min(7, n - 1)].q.split('\n')[0])),
+          full ? h('span', { class: 'pack-done' }, I('check'), ' 已加入')
+            : h('button', { class: 'btn' + (have ? '' : ' primary'), onclick: () => { const k = add(b); commit(); sfx.build(); toast([I('check'), ` 已把 ${k} 題加入「${b.p.name}」`]); render(); } },
+              I('plus'), have ? ` 補上 ${n - have} 題` : ' 加入'));
+      })),
+      h('p', { class: 'muted small' }, '小提示：右上角的題庫選單可以只從某個題庫出題，例如只用「多益單字：英翻中」來開拓土地。'));
   }
 }
 
