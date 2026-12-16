@@ -1,6 +1,7 @@
 // packs/toeic.js — 內建多益（TOEIC）練習題庫
 // 全部為原創題目，依多益常考的職場情境、單字與文法編寫，並非官方試題。
 // 單字表會自動產生三種題型：英→中、中→英、看中文拼英文。
+import { hash, rng, shuffled, placeAnswer } from './util.js';
 
 // 格式：英文|詞性|中文|類別|同義群組（同一群組的字不會互相當干擾選項）
 const VOCAB = `
@@ -538,14 +539,6 @@ Traffic is heavy during rush ___.|hour|our|hire|horror|尖峰時段
 `;
 
 // ---------- 產生題目 ----------
-function hash(str) { let h = 2166136261; for (const c of str) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
-function rng(seed) { let a = seed || 1; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-function shuffled(arr, r) { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-// 把正確答案放到隨機位置（就算關掉「選項隨機排列」，答案也不會一直是 A）
-function placeAnswer(correct, wrongs, seed) {
-  const r = rng(seed); const opts = shuffled([correct, ...wrongs], r);
-  return { opts, ans: [opts.indexOf(correct)] };
-}
 const rows = s => s.trim().split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split('|'));
 
 export function vocabList() {
@@ -560,6 +553,11 @@ function distractors(w, list, key, r) {
   return picked;
 }
 function hint(en) { return en.replace(/[A-Za-z]/g, (c, i) => (i === 0 || en[i - 1] === ' ' || en[i - 1] === '-') ? c : '_'); }
+
+export const SOURCE = {
+  id: 'toeic', title: '多益 TOEIC 練習', icon: 'graduation-cap',
+  note: '依多益常考的職場單字、Part 5 文法與搭配詞原創編寫，並非官方試題。',
+};
 
 export const PACKS = [
   {

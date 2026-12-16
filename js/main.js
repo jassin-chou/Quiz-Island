@@ -1,5 +1,6 @@
 // main.js — 介面與遊戲流程
-import { state, commit, onChange, replaceState, resetState, levelInfo, uid, todayKey } from './store.js';
+import { state, commit, onChange, replaceState, resetState, levelInfo, uid, todayKey, allQuestions, runtime } from './store.js';
+import { loadAllSources, buildPack, linkPack, unlinkPack, isLinked, packIdOfDeck, syncPacks } from './packs/index.js';
 import { World, key, parseKey, frontier, isFrontier, hexDist, thumb } from './render.js';
 import { TERRAINS, TERRAIN_GROUPS, OBJECTS, ANIMALS, CROPS, prosperity, unlocksAt } from './catalog.js';
 import { newAnimal, animalView, feed, collect, isFavorite, bestFood, newCrop, cropStage, cropProgress, cropLeftMs, boostCrops, fmtDur, farmAlerts } from './farm.js';
@@ -48,8 +49,8 @@ function renderHUD() {
   const info = $('#island-info'); info.innerHTML = '';
   if (social.visiting()) return;
   const sel = h('select', { class: 'deck-select', title: '開拓時從哪個題庫出題', onchange: e => { state.settings.deck = e.target.value; commit(); } },
-    h('option', { value: 'all' }, `全部題庫（${state.questions.length}）`),
-    state.decks.map(d => h('option', { value: d.id, selected: state.settings.deck === d.id }, `${d.name}（${deckPool(state, d.id).length}）`)));
+    h('option', { value: 'all' }, `全部題庫（${deckCount('all')}）`),
+    state.decks.map(d => h('option', { value: d.id, selected: state.settings.deck === d.id }, `${d.name}（${deckCount(d.id)}）`)));
   sel.value = state.decks.some(d => d.id === state.settings.deck) ? state.settings.deck : 'all';
   info.append(
     h('div', { class: 'island-name' }, I('map'), p.island),
@@ -676,8 +677,8 @@ function openPracticeSetup() {
     body: [
       h('label', { class: 'field' }, h('span', {}, '題庫'),
         h('select', { class: 'input', onchange: e => { deck = e.target.value; upd(); } },
-          h('option', { value: 'all', selected: deck === 'all' }, `全部題庫（${state.questions.length}）`),
-          state.decks.map(d => h('option', { value: d.id, selected: deck === d.id }, `${d.name}（${deckPool(state, d.id).length}）`)))),
+          h('option', { value: 'all', selected: deck === 'all' }, `全部題庫（${deckCount('all')}）`),
+          state.decks.map(d => h('option', { value: d.id, selected: deck === d.id }, `${d.name}（${deckCount(d.id)}）`)))),
       h('div', { class: 'field' }, h('span', {}, '模式'), seg('mode', [['smart', [I('brain'), ' 智慧複習']], ['random', [I('shuffle'), ' 隨機']], ['wrong', [I('book-x'), ' 只練錯題']]], () => mode, v => mode = v)),
       h('div', { class: 'field' }, h('span', {}, '題數'), seg('count', [[5, '5'], [10, '10'], [20, '20'], [50, '50']], () => count, v => count = v)),
       info,
@@ -689,6 +690,28 @@ function openPracticeSetup() {
 }
 
 // ================= 題庫管理 =================
+let dcMemo = { list: null, map: {} };
+function deckCount(id) {
+  const list = allQuestions(state);
+  if (dcMemo.list !== list) { const m = {}; for (const q of list) m[q.deck] = (m[q.deck] || 0) + 1; dcMemo = { list, map: m }; }
+  return id === 'all' ? list.length : (dcMemo.map[id] || 0);
+}
+function removeQuestion(q) {
+  state.questions = state.questions.filter(x => x.id !== q.id);
+  if (runtime.packQs.some(x => x.id === q.id) && !state.hiddenQ.includes(q.id)) state.hiddenQ.push(q.id);
+  delete state.prog[q.id];
+}
+// 依存檔產生內建題目（開啟時、雲端載入或還原存檔後）
+let packQueue = Promise.resolve();
+function ensurePacks() {
+  packQueue = packQueue.then(async () => {
+    const s0 = state;
+    const changed = await syncPacks(s0);
+    if (state !== s0) return;            // 途中換了存檔，下一輪會再處理
+    if (changed) commit(); else renderHUD();
+  }).catch(e => console.warn('內建題庫載入失敗', e));
+  return packQueue;
+}
 function openBank() {
   let cur = state.settings.deck === 'all' || !state.decks.some(d => d.id === state.settings.deck) ? 'all' : state.settings.deck;
   let search = '';
@@ -699,8 +722,8 @@ function openBank() {
   function render() {
     side.innerHTML = '';
     side.append(
-      h('button', { class: 'deck-item' + (cur === 'all' ? ' on' : ''), onclick: () => { cur = 'all'; render(); } }, h('span', {}, I('layers'), ' 全部題目'), h('small', {}, state.questions.length)),
-      ...state.decks.map(d => h('button', { class: 'deck-item' + (cur === d.id ? ' on' : ''), onclick: () => { cur = d.id; render(); } }, h('span', {}, I('book-open'), ' ' + d.name), h('small', {}, deckPool(state, d.id).length))),
+      h('button', { class: 'deck-item' + (cur === 'all' ? ' on' : ''), onclick: () => { cur = 'all'; render(); } }, h('span', {}, I('layers'), ' 全部題目'), h('small', {}, deckCount('all'))),
+      ...state.decks.map(d => h('button', { class: 'deck-item' + (cur === d.id ? ' on' : ''), onclick: () => { cur = d.id; render(); } }, h('span', {}, I(packIdOfDeck(d.id) ? 'sparkles' : 'book-open'), ' ' + d.name), h('small', {}, deckCount(d.id)))),
       h('button', { class: 'btn small add-deck', onclick: addDeck }, '＋ 新增題庫'));
     main.innerHTML = '';
     const searchInp = h('input', { class: 'input', placeholder: '搜尋題目…', value: search, oninput: e => { search = e.target.value; renderList(); } });
@@ -742,7 +765,7 @@ function openBank() {
         h('div', { class: 'q-row-text', onclick: () => editQuestion(q, cur, renderList) }, h('div', { class: 'qt' }, q.q), h('div', { class: 'muted small' }, '答案：' + answerText(q))),
         h('span', { class: 'acc', title: '正確率 / 熟練度' }, acc, h('br'), h('span', { class: 'stars' }, [...Array(5)].map((_, i) => I('star', i < (p?.box || 0) ? 'on' : '', 11)))),
         h('button', { class: 'icon', title: '編輯', onclick: () => editQuestion(q, cur, renderList) }, I('square-pen')),
-        h('button', { class: 'icon', title: '刪除', onclick: async () => { if (await confirmBox('確定刪除這題？\n\n' + q.q, { danger: true, ok: '刪除' })) { state.questions = state.questions.filter(x => x.id !== q.id); delete state.prog[q.id]; commit(); render(); } } }, I('trash-2'))));
+        h('button', { class: 'icon', title: '刪除', onclick: async () => { if (await confirmBox('確定刪除這題？\n\n' + q.q, { danger: true, ok: '刪除' })) { removeQuestion(q); commit(); render(); } } }, I('trash-2'))));
     }
   }
   async function addDeck() {
@@ -758,7 +781,8 @@ function openBank() {
     const d = state.decks.find(x => x.id === cur); const n = deckPool(state, cur).length;
     if (!await confirmBox(`確定刪除題庫「${d.name}」？\n裡面的 ${n} 題也會一起刪除，無法復原。`, { danger: true, ok: '刪除' })) return;
     const ids = new Set(deckPool(state, cur).map(q => q.id));
-    state.questions = state.questions.filter(q => !ids.has(q.id)); ids.forEach(id => delete state.prog[id]);
+    const pid = packIdOfDeck(cur); if (pid) unlinkPack(state, pid);
+    state.questions = state.questions.filter(q => !ids.has(q.id) && q.deck !== cur); ids.forEach(id => delete state.prog[id]);
     state.decks = state.decks.filter(x => x.id !== cur);
     if (!state.decks.length) state.decks.push({ id: 'd_' + uid(), name: '我的題庫' });
     if (state.settings.deck === cur) state.settings.deck = 'all';
@@ -852,41 +876,65 @@ function editQuestion(orig, deckHint, onSaved) {
 
 // ================= 內建題庫 =================
 async function openPacks(onDone) {
-  let PACKS;
-  try { ({ PACKS } = await import('./packs/toeic.js')); } catch (e) { toast('載入內建題庫失敗：' + e.message); return; }
-  const built = PACKS.map(p => ({ p, qs: p.build(), deck: 'pack_' + p.id }));
-  const body = h('div', { class: 'packs' });
+  const body = h('div', { class: 'packs' }, h('div', { class: 'empty small' }, I('loader'), ' 載入題庫中…'));
   openModal({ icon: 'sparkles', title: '內建題庫', wide: true, body, onClose: () => onDone && onDone() });
+  let sources;
+  try { sources = await loadAllSources(); } catch (e) { body.innerHTML = ''; body.append(h('div', { class: 'empty small' }, '載入內建題庫失敗：' + e.message)); return; }
+  await new Promise(r => setTimeout(r, 30)); // 讓「載入中」先畫出來
+  const groups = sources.map(m => ({ ...m, built: m.PACKS.map(buildPack) }));
   render();
-  function haveOf(b) { const ids = new Set(state.questions.map(q => q.id)); return b.qs.filter(q => ids.has(q.id)).length; }
-  function add(b) {
-    if (!state.decks.some(d => d.id === b.deck)) state.decks.push({ id: b.deck, name: b.p.name });
-    const ids = new Set(state.questions.map(q => q.id)); let n = 0;
-    for (const q of b.qs) if (!ids.has(q.id)) { state.questions.push({ ...q, deck: b.deck }); n++; }
-    return n;
+  function add(list) {
+    let n = 0;
+    for (const b of list) if (!isLinked(state, b.p.id)) n += linkPack(state, b.p);
+    commit(); sfx.claim(); toast([I('check'), ` 已加入 ${n.toLocaleString()} 題`]); render();
+  }
+  function btnFor(b, small) {
+    return isLinked(state, b.p.id)
+      ? h('span', { class: 'pack-done', title: '已加入' }, I('check'), h('span', { class: 'lbl' }, ' 已加入'))
+      : h('button', { class: 'btn' + (small ? ' small' : ' primary'), title: '加入', onclick: () => add([b]) }, I('plus'), h('span', { class: 'lbl' }, ' 加入'));
   }
   function render() {
     body.innerHTML = '';
-    const total = built.reduce((a, b) => a + b.qs.length, 0);
-    const missing = built.reduce((a, b) => a + b.qs.length - haveOf(b), 0);
-    body.append(
-      h('div', { class: 'packs-head' },
-        h('div', {}, h('h3', {}, I('graduation-cap'), ` 多益 TOEIC 練習（共 ${total.toLocaleString()} 題）`),
-          h('p', { class: 'muted small' }, '依多益常考的職場單字、Part 5 文法與搭配詞原創編寫，並非官方試題。加入後會變成你自己的題庫，可以自由編輯、刪除，也能在開拓、練習和錯題本中使用。')),
-        missing ? h('button', { class: 'btn primary', onclick: () => { let n = 0; built.forEach(b => n += add(b)); commit(); sfx.claim(); toast([I('check'), ` 已加入 ${n} 題`]); render(); } }, I('plus'), ` 全部加入（${missing} 題）`) : h('span', { class: 'pack-done' }, I('circle-check'), ' 全部都已加入')),
-      h('div', { class: 'pack-list' }, built.map(b => {
-        const have = haveOf(b), n = b.qs.length, full = have >= n;
-        return h('div', { class: 'pack-card' + (full ? ' done' : '') },
-          h('div', { class: 'pack-ic' }, I(b.p.icon || 'library', '', 22)),
-          h('div', { class: 'pack-info' },
-            h('b', {}, b.p.name, h('span', { class: 'pack-count' }, `${n} 題`)),
-            h('p', {}, b.p.desc),
-            h('div', { class: 'pack-sample muted small' }, '例：', b.qs[Math.min(7, n - 1)].q.split('\n')[0])),
-          full ? h('span', { class: 'pack-done' }, I('check'), ' 已加入')
-            : h('button', { class: 'btn' + (have ? '' : ' primary'), onclick: () => { const k = add(b); commit(); sfx.build(); toast([I('check'), ` 已把 ${k} 題加入「${b.p.name}」`]); render(); } },
-              I('plus'), have ? ` 補上 ${n - have} 題` : ' 加入'));
-      })),
-      h('p', { class: 'muted small' }, '小提示：右上角的題庫選單可以只從某個題庫出題，例如只用「多益單字：英翻中」來開拓土地。'));
+    for (const g of groups) {
+      const total = g.built.reduce((a, b) => a + b.qs.length, 0);
+      const missing = g.built.filter(b => !isLinked(state, b.p.id));
+      const missN = missing.reduce((a, b) => a + b.qs.length, 0);
+      const sec = h('section', { class: 'pack-sec' },
+        h('div', { class: 'packs-head' },
+          h('div', {}, h('h3', {}, I(g.SOURCE.icon || 'library'), ` ${g.SOURCE.title}`, h('span', { class: 'pack-count' }, `${total.toLocaleString()} 題`)),
+            h('p', { class: 'muted small' }, g.SOURCE.note)),
+          missN ? h('button', { class: 'btn primary', onclick: () => add(missing) }, I('plus'), ` 全部加入（${missN.toLocaleString()} 題）`)
+            : h('span', { class: 'pack-done' }, I('circle-check'), ' 全部都已加入')));
+      const levels = [...new Set(g.built.map(b => b.p.level).filter(Boolean))];
+      if (levels.length) {
+        // 分級題庫：一列一個 Level，兩種題型並排
+        sec.append(h('div', { class: 'level-grid' }, levels.map(lv => {
+          const row = g.built.filter(b => b.p.level === lv);
+          const miss = row.filter(b => !isLinked(state, b.p.id));
+          return h('div', { class: 'level-row' + (miss.length ? '' : ' done') },
+            h('div', { class: 'level-name' }, h('b', {}, 'Level ' + lv), h('small', { class: 'muted' }, row[0].p.desc.split('。')[0])),
+            ...row.map(b => h('div', { class: 'level-pack' },
+              h('div', {}, h('span', {}, I(b.p.icon, '', 15), ' ' + b.p.name.split('：').pop()), h('small', { class: 'muted' }, `${b.qs.length.toLocaleString()} 題`)),
+              btnFor(b, true))),
+            miss.length > 1 ? h('button', { class: 'btn small ghost', onclick: () => add(miss) }, '兩種都加') : h('span'));
+        })));
+        const ex = g.built[0].qs[7];
+        if (ex) sec.append(h('p', { class: 'pack-sample muted small' }, '例：', ex.q, '　', ex.opts.join(' / ')));
+      } else {
+        sec.append(h('div', { class: 'pack-list' }, g.built.map(b => {
+          const n = b.qs.length, on = isLinked(state, b.p.id);
+          return h('div', { class: 'pack-card' + (on ? ' done' : '') },
+            h('div', { class: 'pack-ic' }, I(b.p.icon || 'library', '', 22)),
+            h('div', { class: 'pack-info' },
+              h('b', {}, b.p.name, h('span', { class: 'pack-count' }, `${n} 題`)),
+              h('p', {}, b.p.desc),
+              h('div', { class: 'pack-sample muted small' }, '例：', b.qs[Math.min(7, n - 1)].q.split('\n')[0])),
+            btnFor(b));
+        })));
+      }
+      body.append(sec);
+    }
+    body.append(h('p', { class: 'muted small' }, '加入後可在題庫管理裡編輯或刪除單題；刪除整個題庫就會移除。右上角的題庫選單可以只從某個題庫出題。內建題目不會占用存檔空間，換裝置登入也會自動帶過去。'));
   }
 }
 
@@ -945,7 +993,7 @@ function importJSON(text) {
     const qs = Array.isArray(data) ? data : data.questions;
     if (!Array.isArray(qs)) throw new Error('找不到 questions 陣列');
     for (const d of data.decks || []) if (!state.decks.some(x => x.id === d.id)) state.decks.push({ id: d.id, name: d.name });
-    const have = new Set(state.questions.map(q => q.id)); let n = 0;
+    const have = new Set(allQuestions(state).map(q => q.id)); let n = 0;
     for (const q of qs) {
       if (!q || !q.q || !TYPE_LABEL[q.type] || !Array.isArray(q.ans)) continue;
       if (have.has(q.id)) continue;
@@ -976,7 +1024,7 @@ function openWrongBook() {
   render();
   function render() {
     body.innerHTML = '';
-    const qs = state.questions.filter(q => isWrongBook(state, q)).sort((a, b) => (state.prog[b.id].w - state.prog[b.id].c) - (state.prog[a.id].w - state.prog[a.id].c));
+    const qs = allQuestions(state).filter(q => isWrongBook(state, q)).sort((a, b) => (state.prog[b.id].w - state.prog[b.id].c) - (state.prog[a.id].w - state.prog[a.id].c));
     if (!qs.length) { body.append(h('div', { class: 'empty' }, h('div', { class: 'big-icon' }, I('sparkles', '', 56)), h('p', {}, '目前沒有錯題！答錯的題目會自動收進來，連續答對 3 次就會畢業。'))); return; }
     body.append(
       h('div', { class: 'row between' }, h('p', { class: 'muted' }, `共 ${qs.length} 題。同一題連續答對 3 次就會離開錯題本。`),
@@ -1009,7 +1057,7 @@ function openStats() {
         card('target', '正確率', tc + tw ? Math.round(tc / (tc + tw) * 100) + '%' : '—'),
         card('flame', '最高連對', state.player.best),
         card('calendar-days', '連續學習天數', streakDays),
-        card('star', '已熟練題數', `${mastered} / ${state.questions.length}`),
+        card('star', '已熟練題數', `${mastered} / ${deckCount('all')}`),
         card('hexagon', '開拓土地', Object.keys(state.tiles).length)),
       h('h3', {}, '近 14 天作答'),
       h('div', { class: 'chart' }, days.map(d => h('div', { class: 'col-bar', title: `${d.label}：答對 ${d.c}、答錯 ${d.w}` },
@@ -1067,7 +1115,7 @@ function publicProfile() {
     name: p.name, island: p.island, avatar: p.avatar, color: p.color | 0,
     lv: levelInfo(p.exp).lv, exp: p.exp, prosperity: prosperity(state.tiles),
     tileCount: Object.keys(state.tiles).length, tiles: cloud.encodeTiles(state.tiles),
-    qCount: state.questions.length,
+    qCount: deckCount('all'),
   };
 }
 async function publish() {
@@ -1205,8 +1253,8 @@ function devGive({ coins = 0, level = 0, food = 0, ripen = false, produce = fals
 
 // ================= 啟動 =================
 social.init({ world, renderHUD, closePanel, select, pickFood });
-onChange((s, info) => { renderHUD(); updateFarmBadge(); if (info?.replaced) select(null); schedulePush(); });
-renderHUD(); renderDock(); renderFarmBar(); updateFarmBadge(); initCloud();
+onChange((s, info) => { renderHUD(); updateFarmBadge(); if (info?.replaced) { select(null); ensurePacks(); } schedulePush(); });
+renderHUD(); renderDock(); renderFarmBar(); updateFarmBadge(); initCloud(); ensurePacks();
 document.addEventListener('keydown', e => {
   if (modalOpen() || e.target.matches('input,textarea,select') || !$('#login-screen').classList.contains('hidden')) return;
   const key = e.key.toLowerCase();

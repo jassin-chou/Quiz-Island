@@ -1,11 +1,12 @@
 // quiz.js — 出題、判分、間隔複習（Leitner 5 盒）、文字格式匯入
-import { todayKey, uid } from './store.js';
+import { todayKey, uid, allQuestions } from './store.js';
 
 export const TYPE_LABEL = { single: '單選', multi: '多選', tf: '是非', fill: '填空' };
 const INTERVALS = [0, 10 * 60e3, 864e5, 3 * 864e5, 7 * 864e5, 16 * 864e5]; // 盒子 1~5 的複習間隔
 
 export function deckPool(state, deck) {
-  return state.questions.filter(q => deck === 'all' || q.deck === deck);
+  const all = allQuestions(state);
+  return deck === 'all' ? all : all.filter(q => q.deck === deck);
 }
 export const isWrongBook = (state, q) => { const p = state.prog[q.id]; return !!p && p.w > 0 && p.box < 4; };
 
