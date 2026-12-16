@@ -228,10 +228,10 @@ function feedOwn(k, food) {
   world.floatText(k, fav ? '最愛！好感 +2' : '好吃！好感 +1', '#ffd0e0');
   if (!$('#tile-panel').classList.contains('hidden')) openTilePanel(k);
 }
-function collectAnimal(k) {
+function collectAnimal(k, quiet = false) {
   const a = state.tiles[k]?.a; if (!a) return 0;
   const n = collect(a);
-  if (n > 0) { state.player.coins += n; commit(); sfx.claim(); world.floatText(k, `+${n}`, '#ffe08a', true); }
+  if (n > 0) { state.player.coins += n; world.floatText(k, `+${n}`, '#ffe08a', true); if (!quiet) { commit(); sfx.claim(); } }
   return n;
 }
 async function releaseAnimal(k) {
@@ -242,15 +242,131 @@ async function releaseAnimal(k) {
   delete state.tiles[k].a; state.player.coins += refund; commit();
   openTilePanel(k);
 }
-function harvest(k) {
+function harvest(k, quiet = false) {
   const c = state.tiles[k]?.c; if (!c || cropStage(c) < 3) return 0;
   const d = CROPS[c.id];
   state.inv[c.id] = (state.inv[c.id] || 0) + d.yield;
   delete state.tiles[k].c;
   state.player.exp += 2;
-  commit(); sfx.claim();
+  if (!quiet) { commit(); sfx.claim(); }
   world.floatText(k, `+${d.yield} ${d.name}`, '#d9ffb0');
   return d.yield;
+}
+
+// ---------- 一鍵操作：收成、種植、收集 ----------
+const tileKeys = f => Object.keys(state.tiles).filter(k => f(state.tiles[k]));
+const emptyFarms = () => tileKeys(t => t.t === 'farm' && !t.c);
+const ripeTiles = () => tileKeys(t => t.c && cropStage(t.c) === 3);
+const readyAnimals = () => tileKeys(t => t.a && animalView(t.a).prod >= 1);
+function farmSummary() {
+  const coins = readyAnimals().reduce((n, k) => n + Math.floor(animalView(state.tiles[k].a).prod), 0);
+  return {
+    ripe: ripeTiles().length, empty: emptyFarms().length, coins,
+    farms: tileKeys(t => t.t === 'farm').length, animals: tileKeys(t => t.a).length,
+    hungry: tileKeys(t => t.a && animalView(t.a).hungry).length,
+  };
+}
+function harvestAll() {
+  const ks = ripeTiles();
+  if (!ks.length) { toast('目前沒有成熟的作物'); return 0; }
+  const got = {}, replant = state.settings.autoReplant;
+  const ids = Object.fromEntries(ks.map(k => [k, state.tiles[k].c.id]));
+  for (const k of ks) got[ids[k]] = (got[ids[k]] || 0) + harvest(k, true);
+  let re = 0, short = 0;
+  if (replant) for (const k of ks) { const seed = CROPS[ids[k]].seed; if (state.player.coins < seed) { short++; continue; } state.player.coins -= seed; state.tiles[k].c = newCrop(ids[k]); re++; }
+  commit(); sfx.claim();
+  const list = Object.entries(got).map(([id, n]) => `${CROPS[id].name} ×${n}`).join('、');
+  toast([I('wheat'), ` 收成了 ${list}` + (re ? `，也重新種下 ${re} 塊` : '') + (short ? `（金幣不夠，${short} 塊沒重種）` : '')], 4000);
+  refreshOpenPanel();
+  return ks.length;
+}
+function plantAll(id) {
+  const plots = emptyFarms(), d = CROPS[id];
+  if (!plots.length) { toast('沒有空的農田。點一塊地，把地形換成「農田」就能種'); return 0; }
+  let n = 0;
+  for (const k of plots) {
+    if (state.player.coins < d.seed) break;
+    state.player.coins -= d.seed; state.tiles[k].c = newCrop(id); world.pop(k, 't'); n++;
+  }
+  if (!n) { sfx.bad(); toast([I('coins'), ` 金幣不夠，種${d.name}一塊要 ${d.seed} 金幣`]); return 0; }
+  state.settings.lastCrop = id;
+  commit(); sfx.build();
+  toast([I('sprout'), ` 種下 ${n} 塊${d.name}，花了 ${n * d.seed} 金幣` + (n < plots.length ? `（金幣不夠，還有 ${plots.length - n} 塊沒種）` : '') + `，${fmtDur(d.min * 60e3)}後可以收成`], 4000);
+  refreshOpenPanel();
+  return n;
+}
+function collectAll() {
+  const ks = readyAnimals();
+  if (!ks.length) { toast('小動物們還沒有金幣可以收，記得讓牠們吃飽喔'); return 0; }
+  let n = 0;
+  for (const k of ks) n += collectAnimal(k, true);
+  commit(); sfx.claim();
+  toast([I('coins'), ` 從 ${ks.length} 隻動物收集了 ${n} 金幣`]);
+  refreshOpenPanel();
+  return n;
+}
+function feedHungry() {
+  const ks = tileKeys(t => t.a && animalView(t.a).hungry);
+  if (!ks.length) { toast('大家都吃得飽飽的'); return 0; }
+  let n = 0, miss = 0;
+  for (const k of ks) { const a = state.tiles[k].a, f = bestFood(a.id, state.inv); if (!f) { miss++; continue; } state.inv[f]--; feed(a, f); n++; world.floatText(k, '好吃！', '#ffd0e0'); }
+  if (n) { commit(); sfx.ok(); }
+  toast(n ? `餵了 ${n} 隻動物` + (miss ? `，還有 ${miss} 隻因為倉庫沒有食物沒餵到` : '') : '倉庫沒有食物了，先去種作物吧');
+  refreshOpenPanel();
+  return n;
+}
+function refreshOpenPanel() {
+  const p = $('#tile-panel');
+  if (!p.classList.contains('hidden') && world.sel && state.tiles[world.sel] && !social.visiting()) openTilePanel(world.sel);
+}
+function openPlantPicker() {
+  const plots = emptyFarms().length, lv = levelInfo(state.player.exp).lv;
+  const last = state.settings.lastCrop && CROPS[state.settings.lastCrop] && lv >= CROPS[state.settings.lastCrop].lv ? state.settings.lastCrop : null;
+  const m = openModal({
+    icon: 'sprout', title: '一鍵種植', cls: 'plant-modal',
+    body: plots ? [
+      h('p', { class: 'muted' }, `你有 ${plots} 塊空的農田。選一種作物，全部一次種下去（金幣不夠時會種到用完為止）。`),
+      last ? h('button', { class: 'btn primary big full', onclick: () => { m.close(); plantAll(last); } }, I('rotate-ccw'), ` 再種一次${CROPS[last].name}（${plots * CROPS[last].seed} 金幣）`) : null,
+      h('div', { class: 'plant-grid' }, Object.entries(CROPS).map(([id, d]) => {
+        const locked = lv < d.lv, total = d.seed * plots, can = Math.min(plots, Math.floor(state.player.coins / d.seed));
+        return h('button', { class: 'plant-card' + (locked ? ' locked' : '') + (!locked && can < plots ? ' poor' : ''), disabled: locked || !can, onclick: () => { m.close(); plantAll(id); } },
+          thumb('farm', null, 64, { crop: id, stage: 3 }),
+          h('div', { class: 'pc-info' },
+            h('b', {}, d.name),
+            h('small', {}, locked ? `Lv.${d.lv} 解鎖` : `${fmtDur(d.min * 60e3)}・每塊收 ${d.yield}`),
+            h('span', { class: 'pc-cost' }, locked ? I('lock') : coin(total), !locked && can < plots ? h('small', {}, `（只夠種 ${can} 塊）`) : null)));
+      })),
+      h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: !!state.settings.autoReplant, onchange: e => { state.settings.autoReplant = e.target.checked; commit(); } }), h('span', {}, '一鍵收成時，自動種回同樣的作物')),
+    ] : [
+      h('div', { class: 'empty' }, h('div', { class: 'big-icon' }, I('sprout', '', 48)),
+        h('p', {}, state.tiles && tileKeys(t => t.t === 'farm').length ? '所有農田都種滿了！' : '還沒有農田。'),
+        h('p', { class: 'muted small' }, '點一塊土地，在「地形」把它換成「農田」（田園分類），就能在這裡一次種滿。')),
+    ],
+  });
+}
+function renderFarmBar() {
+  const bar = $('#farm-bar'); if (!bar) return;
+  const b = (cls, ic, label, fn, title) => h('button', { class: 'fbar-btn ' + cls, title, onclick: () => { sfx.click(); fn(); } }, I(ic), h('span', { class: 'fbar-label' }, label), h('span', { class: 'fbar-count' }));
+  bar.append(
+    b('fb-harvest', 'wheat', '收成', harvestAll, '一鍵收成所有成熟的作物（H）'),
+    b('fb-plant', 'sprout', '種植', openPlantPicker, '在所有空的農田一次種下作物（P）'),
+    b('fb-collect', 'hand-coins', '收集', collectAll, '一鍵收集所有動物產出的金幣（C）'),
+    b('fb-feed', 'utensils', '餵食', feedHungry, '用倉庫裡的食物餵飽所有餓肚子的動物（F）'));
+  updateFarmBar();
+}
+function updateFarmBar() {
+  const bar = $('#farm-bar'); if (!bar) return;
+  const s = farmSummary();
+  bar.classList.toggle('hidden', !s.farms && !s.animals && !s.ripe);
+  const set = (cls, n, text, show = true) => {
+    const el = bar.querySelector('.' + cls); if (!el) return;
+    el.classList.toggle('has', n > 0); el.classList.toggle('hidden', !show);
+    el.querySelector('.fbar-count').textContent = n > 0 ? text : '';
+  };
+  set('fb-harvest', s.ripe, s.ripe, s.farms > 0 || s.ripe > 0);
+  set('fb-plant', s.empty, s.empty, s.farms > 0);
+  set('fb-collect', s.coins, '+' + s.coins, s.animals > 0);
+  set('fb-feed', s.hungry, s.hungry, s.animals > 0);
 }
 async function removeCrop(k) {
   const c = state.tiles[k]?.c; if (!c) return;
@@ -275,20 +391,16 @@ function openFarm() {
     const hungry = animals.filter(([, t]) => animalView(t.a).hungry);
     const ready = animals.filter(([, t]) => animalView(t.a).prod >= 1);
     body.append(
+      h('div', { class: 'farm-actions' },
+        h('button', { class: 'btn' + (ripe.length ? ' primary' : ''), disabled: !ripe.length, onclick: () => { harvestAll(); render(); } }, I('wheat'), ` 一鍵收成${ripe.length ? `（${ripe.length}）` : ''}`),
+        h('button', { class: 'btn', disabled: !emptyFarms().length, onclick: () => { m.close(); openPlantPicker(); } }, I('sprout'), ` 一鍵種植${emptyFarms().length ? `（${emptyFarms().length} 塊空地）` : ''}`),
+        h('button', { class: 'btn' + (ready.length ? ' primary' : ''), disabled: !ready.length, onclick: () => { collectAll(); render(); } }, I('hand-coins'), ` 一鍵收集${ready.length ? `（+${farmSummary().coins}）` : ''}`),
+        h('button', { class: 'btn', disabled: !hungry.length, onclick: () => { feedHungry(); render(); } }, I('utensils'), ` 餵飽餓肚子的${hungry.length ? `（${hungry.length}）` : ''}`)),
       h('h3', {}, I('shopping-basket'), ' 倉庫'),
       foods.length ? h('div', { class: 'inv-row' }, foods.map(f => h('div', { class: 'inv-item' }, thumb(null, null, 40, { food: f }), h('b', {}, foodName(f)), h('span', {}, '× ' + state.inv[f]))))
         : h('p', { class: 'muted' }, '倉庫是空的。把地形換成「農田」，在「農作」分頁種東西吧！'),
       h('div', { class: 'row between wrap' }, h('h3', {}, I('paw-print'), ` 動物（${animals.length}）`),
-        h('div', { class: 'row wrap' },
-          hungry.length ? h('button', {
-            class: 'btn small primary', onclick: () => {
-              let n = 0, miss = 0;
-              for (const [k, t] of hungry) { const f = bestFood(t.a.id, state.inv); if (!f) { miss++; continue; } state.inv[f]--; feed(t.a, f); n++; world.floatText(k, '好吃！', '#ffd0e0'); }
-              commit(); if (n) sfx.ok();
-              toast(n ? `餵了 ${n} 隻動物` + (miss ? `，還有 ${miss} 隻因為沒有食物沒餵到` : '') : '倉庫沒有食物了'); render();
-            },
-          }, I('utensils'), ` 餵飽餓肚子的（${hungry.length}）`) : null,
-          ready.length ? h('button', { class: 'btn small', onclick: () => { let n = 0; for (const [k] of ready) n += collectAnimal(k); toast([I('coins'), ` 收集了 ${n} 金幣`]); render(); } }, I('hand-coins'), ' 全部收集') : null)),
+        null),
       animals.length ? h('div', { class: 'farm-list' }, animals.map(([k, t]) => {
         const v = animalView(t.a), d = ANIMALS[t.a.id];
         return h('div', { class: 'farm-row' + (v.hungry ? ' warn' : '') },
@@ -298,7 +410,7 @@ function openFarm() {
           h('button', { class: 'btn small', disabled: v.prod < 1, onclick: () => { collectAnimal(k); render(); } }, I('hand-coins'), ' ', Math.floor(v.prod)));
       })) : h('p', { class: 'muted' }, '還沒有動物。點一塊土地，在「動物」分頁領養一隻吧！'),
       h('div', { class: 'row between wrap' }, h('h3', {}, I('wheat'), ` 作物（${crops.length}）`),
-        ripe.length ? h('button', { class: 'btn small primary', onclick: () => { let n = 0; for (const [k] of ripe) n += harvest(k); toast(`收成了 ${n} 份食物`); render(); } }, I('wheat'), ` 全部收成（${ripe.length}）`) : null),
+        null),
       crops.length ? h('div', { class: 'farm-list' }, crops.map(([k, t]) => {
         const st = cropStage(t.c), d = CROPS[t.c.id];
         return h('div', { class: 'farm-row' + (st === 3 ? ' good' : '') },
@@ -310,6 +422,7 @@ function openFarm() {
   }
 }
 function updateFarmBadge() {
+  updateFarmBar();
   const b = $('#farm-badge'); if (!b) return;
   const n = farmAlerts(state.tiles).total;
   b.textContent = n ? (n > 9 ? '9+' : n) : '';
@@ -983,10 +1096,17 @@ function openSettings() {
 // ================= 啟動 =================
 social.init({ world, renderHUD, closePanel, select, pickFood });
 onChange((s, info) => { renderHUD(); updateFarmBadge(); if (info?.replaced) select(null); schedulePush(); });
-renderHUD(); renderDock(); updateFarmBadge(); initCloud();
+renderHUD(); renderDock(); renderFarmBar(); updateFarmBadge(); initCloud();
 document.addEventListener('keydown', e => {
   if (modalOpen() || e.target.matches('input,textarea,select') || !$('#login-screen').classList.contains('hidden')) return;
-  if ((e.key === 'e' || e.key === 'E') && !social.visiting()) quickExpand();
+  const key = e.key.toLowerCase();
+  if (!social.visiting() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (key === 'e') quickExpand();
+    if (key === 'h') harvestAll();
+    if (key === 'p') openPlantPicker();
+    if (key === 'c') collectAll();
+    if (key === 'f') feedHungry();
+  }
   if (e.key === 'Escape') { closePanel(); select(null); }
 });
 window.__quizIsland = { state: () => state, world, social };
